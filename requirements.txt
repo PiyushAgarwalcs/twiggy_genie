@@ -1,0 +1,26 @@
+# --- Web backend ---
+fastapi==0.168.4  # async HTTP API
+uvicorn[standard]==0.41.0  # ASGI server
+pydantic==2.12.5  # validated request and response models
+pydantic-settings==2.12.0  # settings loaded from environment
+
+# --- Database ---
+SQLAlchemy==2.0.48  # SQLAlchemy 2.0 async ORM and PostgreSQL access
+asyncpg==0.31.0  # asynchronous PostgreSQL driver
+
+# --- Auth and security ---
+pwdlib[argon2]==0.3.0  # Argon2id password hashing
+limits==5.6.0  # per-IP and per-user rate limits
+
+# --- MCP ---
+mcp==2.4.0  # official MCP SDK server and client
+
+# --- Agent ---
+groq==1.1.1  # official Groq client for Genie
+
+# --- Testing and quality ---
+httpx==0.28.1  # async API test client
+pytest==9.0.2  # test runner
+pytest-asyncio==1.3.0  # async pytest support
+ruff==0.14.10  # linting and formatting
+mypy==1.19.1  # static type checking

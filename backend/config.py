@@ -1,0 +1,41 @@
+"""
+Loads required application settings and configures JSON logging.
+Where it fits       : application setup.
+Used by             : backend.main.
+Key rules           : required secrets and database settings must be present at startup.
+"""
+
+import json
+import logging
+import os
+from datetime import UTC, datetime
+
+
+def required_setting(name: str) -> str:
+    """Returns a required setting or raises a clear startup error."""
+    value = os.getenv(name)
+    if not value:
+        raise RuntimeError(f"Required setting {name} is missing")
+    return value
+
+
+DATABASE_URL = required_setting("DATABASE_URL")
+GROQ_API_KEY = required_setting("GROQ_API_KEY")
+TOKEN_SECRET = required_setting("TOKEN_SECRET")
+FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
+
+
+class JsonFormatter(logging.Formatter):
+    """Formats log records as one JSON object per line."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        """Returns the record with timestamp, severity, and message as JSON."""
+        return json.dumps({
+            "timestamp": datetime.now(UTC).isoformat(),
+            "level": record.levelname,
+            "message": record.getMessage(),
+        })
+
+
+logging.basicConfig(level=logging.INFO, handlers=[logging.StreamHandler()])
+logging.getLogger().handlers[0].setFormatter(JsonFormatter())
