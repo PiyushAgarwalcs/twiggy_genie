@@ -11,8 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from backend.config import DATABASE_URL
 
+ASYNC_DATABASE_URL = DATABASE_URL.replace(
+    "postgresql://", "postgresql+asyncpg://", 1
+)
+
 engine = create_async_engine(
-    DATABASE_URL,
+    ASYNC_DATABASE_URL,
     pool_pre_ping=True,
     pool_size=5,
     max_overflow=5,
