@@ -7,12 +7,15 @@ Key rules           : pooled connections check liveness before use.
 
 from collections.abc import AsyncIterator
 
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from backend.config import DATABASE_URL
 
-ASYNC_DATABASE_URL = DATABASE_URL.replace(
-    "postgresql://", "postgresql+asyncpg://", 1
+database_url = make_url(DATABASE_URL)
+ASYNC_DATABASE_URL = database_url.set(
+    drivername="postgresql+asyncpg",
+    query={key: value for key, value in database_url.query.items() if key != "channel_binding"},
 )
 
 engine = create_async_engine(
