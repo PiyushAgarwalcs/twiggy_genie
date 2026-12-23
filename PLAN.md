@@ -527,7 +527,7 @@ Code written to the readability rules, tests added, all earlier tests green, no 
 
 ### Step 1: Scaffold, environment and first push
 
-- [ ] Check the repo state first: run `git status` and `git remote -v`. If a repo and remote already exist, keep them. Otherwise run:
+- [x] Check the repo state first: run `git status` and `git remote -v`. If a repo and remote already exist, keep them. Otherwise run:
 
   ```bash
   git init
@@ -535,19 +535,19 @@ Code written to the readability rules, tests added, all earlier tests green, no 
   git remote add origin https://github.com/PiyushAgarwalcs/twiggy_genie.git
   ```
 
-- [ ] `.gitignore` first, containing at least `.env`, `.venv/`, `node_modules/`, `__pycache__/`, `.next/` (keep existing entries, never overwrite)
-- [ ] Create the virtual environment: `python3.12 -m venv .venv`, then activate it
-- [ ] `requirements.txt` with the commented, pinned groups from Section 1: web backend, database, auth and security, MCP, agent (Groq), testing and quality (pytest, ruff, mypy)
-- [ ] Install with `pip install -r requirements.txt` and confirm Python is 3.12
-- [ ] Folders and empty-but-headed files exactly as in Section 2.2 (each Python file has its header docstring)
-- [ ] `.env.example`, `pyproject.toml` (Ruff, mypy and pytest), `README.md` (title, one-paragraph summary, setup steps so far)
-- [ ] `backend/config.py` (settings, fails fast on the three required ones, JSON logging) and `backend/main.py` with `/health` and `/ready`; blank Next.js app in `frontend/` (TypeScript strict)
-- [ ] `tests/test_main.py` with real tests for `/health` and `/ready`, so CI has something to run
-- [ ] `docker-compose.yml` with PostgreSQL; `Dockerfile` for the backend
-- [ ] `.github/workflows/ci.yml` with the backend and frontend jobs from 2.10 (the browser job is added in Step 14)
-- [ ] **Check:** `docker compose up` starts the database, `/health` and `/ready` answer, `ruff check`, `mypy` and `pytest` pass, the Docker image builds, CI is green after the push
-- [ ] **Commit and push:** `chore: scaffold project`, then `git push -u origin main`
-- [ ] **Check:** the files appear on GitHub and `.env` does not
+- [x] `.gitignore` first, containing at least `.env`, `.venv/`, `node_modules/`, `__pycache__/`, `.next/` (keep existing entries, never overwrite)
+- [x] Create the virtual environment: `python3.12 -m venv .venv`, then activate it
+- [x] `requirements.txt` with the commented, pinned groups from Section 1: web backend, database, auth and security, MCP, agent (Groq), testing and quality (pytest, ruff, mypy)
+- [x] Install with `pip install -r requirements.txt` and confirm Python is 3.12
+- [x] Folders and empty-but-headed files exactly as in Section 2.2 (each Python file has its header docstring)
+- [x] `.env.example`, `pyproject.toml` (Ruff, mypy and pytest), `README.md` (title, one-paragraph summary, setup steps so far)
+- [x] `backend/config.py` (settings, fails fast on the three required ones, JSON logging) and `backend/main.py` with `/health` and `/ready`; blank Next.js app in `frontend/` (TypeScript strict)
+- [x] `tests/test_main.py` with real tests for `/health` and `/ready`, so CI has something to run
+- [x] `docker-compose.yml` with PostgreSQL; `Dockerfile` for the backend
+- [x] `.github/workflows/ci.yml` with the backend and frontend jobs from 2.10 (the browser job is added in Step 14)
+- [x] **Check:** `docker compose up` starts the database, `/health` and `/ready` answer, `ruff check`, `mypy` and `pytest` pass, the Docker image builds, CI is green after the push
+- [x] **Commit and push:** `chore: scaffold project`, then `git push -u origin main`
+- [x] **Check:** the files appear on GitHub and `.env` does not
 
 ### Step 2: Database and auth
 
@@ -696,8 +696,8 @@ Start only after Steps 1 to 14 work and the full 40-intent run has zero violatio
 
 Keep this short. Replace old notes instead of adding a diary.
 
-- **Current step:** 1
-- **Stopped at:** Step 1 local validation is complete: `.venv` runs Python 3.12.10; PostgreSQL is healthy; the Docker image builds; `/health` and `/ready` both return 200; Ruff and mypy pass; pytest reports 2 passed. The initial commit and push remain; CI status must be checked after the push.
+- **Current step:** 2
+- **Stopped at:** Step 1 is complete and pushed. GitHub Actions run `51313785283` failed because the workflow's `pytest` executable could not import `backend`; commit `5ffbf18` changed it to `python -m pytest`, and the rerun passed both backend and frontend jobs. Local checks pass: PostgreSQL healthy, Docker image builds, `/health` and `/ready` return 200, Ruff and mypy pass, pytest reports 2 passed. `.env` is absent and ignored.
 - **Decisions:** repo is `PiyushAgarwalcs/twiggy_genie`; Groq free tier, cost `$0`; no agent framework (plain loop, rules in `agent_rules.py`); Genie state in `conversations.state`; one consent open at a time; no separate "order" flag (the confirmation ID is the proof); pipeline scripts run with `python -m pipelines.<name>`; browser tests mock the chat stream; token kinds are limited per route (2.4); no Alembic (schema changes are handled as in 2.2)
-- **Open problems:** make and push the initial commit, then confirm CI is green and `.env` is absent from GitHub.
+- **Open problems:** none for Step 1.
 - **Eval failure for walkthrough:** none yet
