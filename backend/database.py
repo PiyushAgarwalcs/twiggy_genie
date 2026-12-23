@@ -13,9 +13,17 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from backend.config import DATABASE_URL
 
 database_url = make_url(DATABASE_URL)
+database_query = {
+    key: value
+    for key, value in database_url.query.items()
+    if key not in {"channel_binding", "sslmode"}
+}
+sslmode = database_url.query.get("sslmode")
+if sslmode:
+    database_query["ssl"] = sslmode
 ASYNC_DATABASE_URL = database_url.set(
     drivername="postgresql+asyncpg",
-    query={key: value for key, value in database_url.query.items() if key != "channel_binding"},
+    query=database_query,
 )
 
 engine = create_async_engine(
