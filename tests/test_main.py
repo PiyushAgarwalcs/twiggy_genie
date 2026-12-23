@@ -16,19 +16,15 @@ os.environ.setdefault("TOKEN_SECRET", "test-secret")
 
 from fastapi.testclient import TestClient
 
-from backend.main import app
 
-
-def test_health_returns_ok() -> None:
+def test_health_returns_ok(client: TestClient) -> None:
     """Checks that the process health endpoint responds successfully."""
-    with TestClient(app) as client:
-        response = client.get("/health")
+    response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
 
 
-def test_ready_checks_database() -> None:
+def test_ready_checks_database(client: TestClient) -> None:
     """Checks that readiness attempts a database connection."""
-    with TestClient(app) as client:
-        response = client.get("/ready")
+    response = client.get("/ready")
     assert response.status_code == 200

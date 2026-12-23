@@ -4,3 +4,134 @@ Where it fits       : API boundary.
 Used by             : REST routes and MCP tools.
 Key rules           : inputs and outputs use shared typed models.
 """
+
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+Diet = Literal["veg", "eggetarian", "nonveg", "jain"]
+TokenKind = Literal["web", "mcp", "eval", "genie"]
+ALLOWED_CITIES = ("Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune")
+ALLOWED_ALLERGENS = ("dairy", "egg", "gluten", "peanut", "shellfish", "soy", "tree_nut")
+
+
+class SignupRequest(BaseModel):
+    """Validates the minimum information needed to create an account."""
+
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=12, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, email: str) -> str:
+        """Returns a normalized email address with a basic format check."""
+        normalized = email.strip().lower()
+        if normalized.count("@") != 1 or "." not in normalized.rsplit("@", 1)[1]:
+            raise ValueError("Enter a valid email address")
+        return normalized
+
+
+class LoginRequest(BaseModel):
+    """Validates credentials for an existing account."""
+
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=1, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, email: str) -> str:
+        """Returns the normalized login email address."""
+        return email.strip().lower()
+
+
+class TokenResponse(BaseModel):
+    """Returns a newly issued bearer token once."""
+
+    token: str
+    kind: TokenKind
+    expires_at: str
+
+
+class ProfileUpdate(BaseModel):
+    """Validates optional profile fields without accepting unknown fields."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    address: str | None = Field(default=None, max_length=500)
+    city: str | None = None
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    diet: Diet = "nonveg"
+    allergens: list[str] = Field(default_factory=list)
+    budget: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=2)
+
+    @field_validator("city")
+    @classmethod
+    def validate_city(cls, city: str | None) -> str | None:
+        """Returns a supported city or rejects the profile update."""
+        if city is not None and city not in ALLOWED_CITIES:
+            raise ValueError("Choose a city from the available options")
+        return city
+
+    @field_validator("allergens")
+    @classmethod
+    def validate_allergens(cls, allergens: list[str]) -> list[str]:
+        """Returns normalized, supported allergen names."""
+        normalized: list[str] = []
+        for allergen in allergens:
+            value = allergen.strip().lower().replace(" ", "_")
+            if value == "peanuts":
+                value = "peanut"
+            if value == "tree_nuts":
+                value = "tree_nut"
+            if value not in ALLOWED_ALLERGENS:
+                raise ValueError(f"Unknown allergen: {allergen}")
+            if value not in normalized:
+                normalized.append(value)
+        return normalized
+
+
+class UserResponse(BaseModel):
+    """Returns the current user's public profile fields."""
+
+    id: int
+    email: str
+    address: str | None
+    city: str | None
+    lat: float | None
+    lng: float | None
+    diet: Diet
+    allergens: list[str]
+    budget: Decimal | None
+
+
+class EvalTokenRequest(BaseModel):
+    """Validates the profile settings for a fresh evaluation user."""
+
+    diet: Diet = "nonveg"
+    allergens: list[str] = Field(default_factory=list)
+    city: str
+    budget: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=2)
+
+    @field_validator("city")
+    @classmethod
+    def validate_city(cls, city: str) -> str:
+        """Returns a supported city or rejects the evaluation request."""
+        if city not in ALLOWED_CITIES:
+            raise ValueError("Choose a city from the available options")
+        return city
+
+    @field_validator("allergens")
+    @classmethod
+    def validate_allergens(cls, allergens: list[str]) -> list[str]:
+        """Returns normalized, supported allergen names."""
+        return ProfileUpdate.validate_allergens(allergens)
+
+
+class OptionsResponse(BaseModel):
+    """Returns the profile values supported by the service."""
+
+    diets: list[str]
+    allergens: list[str]
+    cities: list[str]

@@ -551,11 +551,11 @@ Code written to the readability rules, tests added, all earlier tests green, no 
 
 ### Step 2: Database and auth
 
-- [ ] Tables, constraints and indexes from 2.3 in `models.py`; engine and pool in `database.py`; request and response models in `schemas.py`
-- [ ] Auth logic in `auth.py` (including cleanup of expired tokens and old eval users, called from `main.py` at startup and daily); signup, login, profile, token and options routes from 2.4 in `routes.py`, with rate limits and the same error for bad user or bad password
-- [ ] Tests in `test_auth.py`: each diet, bad and expired token, fresh eval user, eval token expiry, old eval users deleted, user isolation, rate limit, every token kind against the table in 2.4
-- [ ] **Check:** tests pass on an empty database
-- [ ] **Commit and push:** `feat: database and auth`
+- [x] Tables, constraints and indexes from 2.3 in `models.py`; engine and pool in `database.py`; request and response models in `schemas.py`
+- [x] Auth logic in `auth.py` (including cleanup of expired tokens and old eval users, called from `main.py` at startup and daily); signup, login, profile, token and options routes from 2.4 in `routes.py`, with rate limits and the same error for bad user or bad password
+- [x] Tests in `test_auth.py`: each diet, bad and expired token, fresh eval user, eval token expiry, old eval users deleted, user isolation, rate limit, every token kind against the table in 2.4
+- [x] **Check:** tests pass on an empty database (24 passed)
+- [x] **Commit and push:** `feat: database and auth`
 
 ### Step 3: MCP skeleton, deployment and keep-alive
 
@@ -696,8 +696,8 @@ Start only after Steps 1 to 14 work and the full 40-intent run has zero violatio
 
 Keep this short. Replace old notes instead of adding a diary.
 
-- **Current step:** 2
-- **Stopped at:** Step 1 is complete and pushed. GitHub Actions run `51313785283` failed because the workflow's `pytest` executable could not import `backend`; commit `5ffbf18` changed it to `python -m pytest`, and the rerun passed both backend and frontend jobs. Local checks pass: PostgreSQL healthy, Docker image builds, `/health` and `/ready` return 200, Ruff and mypy pass, pytest reports 2 passed. `.env` is absent and ignored.
-- **Decisions:** repo is `PiyushAgarwalcs/twiggy_genie`; Groq free tier, cost `$0`; no agent framework (plain loop, rules in `agent_rules.py`); Genie state in `conversations.state`; one consent open at a time; no separate "order" flag (the confirmation ID is the proof); pipeline scripts run with `python -m pipelines.<name>`; browser tests mock the chat stream; token kinds are limited per route (2.4); no Alembic (schema changes are handled as in 2.2)
-- **Open problems:** none for Step 1.
+- **Current step:** 3
+- **Stopped at:** Step 2 is implemented and pushed. Ruff and mypy pass; all 24 tests pass against a fresh PostgreSQL database. Startup creates the schema and cleans expired tokens and old evaluation users; daily cleanup runs in the app lifespan task.
+- **Decisions:** repo is `PiyushAgarwalcs/twiggy_genie`; Groq free tier, cost `$0`; no agent framework (plain loop, rules in `agent_rules.py`); Genie state in `conversations.state`; one consent open at a time; no separate "order" flag (the confirmation ID is the proof); pipeline scripts run with `python -m pipelines.<name>`; browser tests mock the chat stream; token kinds are limited per route (2.4); web and MCP tokens last 30 days, Genie tokens 15 minutes, eval tokens 24 hours; signup and login limits are 10 per minute per IP, eval token limit is 60 per minute per IP; no Alembic (schema changes are handled as in 2.2)
+- **Open problems:** Step 3 deployment and live MCP checks require deployment access and a human login.
 - **Eval failure for walkthrough:** none yet

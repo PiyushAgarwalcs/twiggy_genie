@@ -1,18 +1,54 @@
 """
-Creates the FastAPI application and exposes health checks.
+Creates the FastAPI application and runs database maintenance.
 Where it fits       : backend entry point.
 Used by             : the ASGI server and backend tests.
-Key rules           : readiness includes a live database check.
+Key rules           : startup creates the schema and cleanup runs daily.
 """
+
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
 
-from backend.config import DATABASE_URL
+from backend.auth import delete_expired_tokens, delete_old_eval_users
+from backend.database import SessionFactory, engine
+from backend.models import Base
+from backend.routes import router
 
-app = FastAPI(title="Twiggy Genie")
-engine = create_async_engine(DATABASE_URL, pool_pre_ping=True)
+
+async def cleanup_loop() -> None:
+    """Removes expired tokens and old evaluation users once per day."""
+    while True:
+        await asyncio.sleep(24 * 60 * 60)
+        async with SessionFactory() as session:
+            await delete_expired_tokens(session)
+            await delete_old_eval_users(session)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """Creates tables, cleans stale auth data, and closes resources on shutdown."""
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    async with SessionFactory() as session:
+        await delete_expired_tokens(session)
+        await delete_old_eval_users(session)
+    cleanup_task = asyncio.create_task(cleanup_loop())
+    try:
+        yield
+    finally:
+        cleanup_task.cancel()
+        try:
+            await cleanup_task
+        except asyncio.CancelledError:
+            pass
+        await engine.dispose()
+
+
+app = FastAPI(title="Twiggy Genie", lifespan=lifespan)
+app.include_router(router)
 
 
 @app.get("/health")
