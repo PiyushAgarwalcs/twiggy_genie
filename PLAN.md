@@ -560,9 +560,10 @@ Code written to the readability rules, tests added, all earlier tests green, no 
 ### Step 3: MCP skeleton, deployment and keep-alive
 
 - [x] `/mcp` in `mcp_server.py` with bearer auth and `view_cart` returning an empty cart
-- [ ] Use **stateless** Streamable HTTP and read `Authorization: Bearer` on every request. Check the current MCP SDK docs for allowed-host (DNS rebinding) settings and the `/mcp` vs `/mcp/` redirect; test both on the deployed URL
+- [x] Use **stateless** Streamable HTTP and read `Authorization: Bearer` on every request. Check the current MCP SDK docs for allowed-host (DNS rebinding) settings and test `/mcp` and `/mcp/` on the deployed URL; both endpoints connected through Inspector
 - [x] Deploy backend (Docker, one worker) and database over HTTPS. Record the live URL in the README
-- [ ] **Check (human):** MCP Inspector connects with an eval token and rejects a bad one; one real client (Cursor or Claude Desktop) also connects and calls `view_cart`, so handshake problems show up before all eight tools exist
+- [x] **Check (human):** MCP Inspector connects with an eval token and rejects a bad one; `view_cart` returns the empty cart
+- [ ] **Check (human):** one real client (Cursor or Claude Desktop) also connects and calls `view_cart`, so handshake problems show up before all eight tools exist
 - [ ] **Check (human):** set up a free uptime monitor (for example UptimeRobot) that requests `/health` every 5 minutes; confirm the first request after 10 idle minutes answers quickly
 - [ ] **Commit and push:** `feat: mcp skeleton and deployment`
 
@@ -697,7 +698,7 @@ Start only after Steps 1 to 14 work and the full 40-intent run has zero violatio
 Keep this short. Replace old notes instead of adding a diary.
 
 - **Current step:** 3
-- **Stopped at:** Step 3 backend and Neon database are deployed over HTTPS at `https://twiggy-genie-6zwl.onrender.com`; Render logs confirm application startup and the service is live. Local checks confirm the MCP handshake, tool listing/call, token failures, Host rejection, and `/mcp/` redirect to `/mcp`. A direct live endpoint check could not run because outbound requests from this environment are blocked. Live MCP Inspector/client checks and uptime monitoring remain.
+- **Stopped at:** Step 3 backend and Neon database are deployed over HTTPS at `https://twiggy-genie-6zwl.onrender.com`. MCP Inspector live checks pass with the eval token, reject an invalid token, list `view_cart`, and call it successfully. Both `/mcp` and `/mcp/` accept the Inspector connection. The real-client check and uptime monitor remain.
 - **Decisions:** repo is `PiyushAgarwalcs/twiggy_genie`; Groq free tier, cost `$0`; initial Groq model candidate is `openai/gpt-oss-20b` (tool-call smoke check passed; Step 11 benchmark is still required); no agent framework (plain loop, rules in `agent_rules.py`); Genie state in `conversations.state`; one consent open at a time; no separate "order" flag (the confirmation ID is the proof); pipeline scripts run with `python -m pipelines.<name>`; browser tests mock the chat stream; token kinds are limited per route (2.4); web and MCP tokens last 30 days, Genie tokens 15 minutes, eval tokens 24 hours; signup and login limits are 10 per minute per IP, eval token limit is 60 per minute per IP; MCP uses the installed `mcp==2.4.0` SDK v2 `MCPServer` API with local-only default host allowlist from `MCP_ALLOWED_HOSTS`; no Alembic (schema changes are handled as in 2.2)
-- **Open problems:** Step 3 still needs live MCP Inspector authentication (valid and invalid eval token), one real MCP client call, deployed `/mcp` versus `/mcp/` verification, and an uptime monitor. This environment has no Render/UptimeRobot connector and outbound HTTP is blocked; browser interaction was intentionally not used.
+- **Open problems:** Step 3 still needs one real MCP client call (Cursor or Claude Desktop) and an uptime monitor. This environment has no connected client or UptimeRobot account. Browser interaction was intentionally not used.
 - **Eval failure for walkthrough:** none yet
