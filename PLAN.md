@@ -505,7 +505,7 @@ Code written to the readability rules, tests added, all earlier tests green, no 
 | Groq rejects `parallel_tool_calls` off | Run only the first returned tool call and tell the model the others were skipped. |
 | Free-tier daily limit stops the eval | Run in batches with `--start` and `--count`, across days. |
 | Daily limit is used up before or during grading of Genie | Do not run evals on the grading day. The human decides whether to move to a paid Groq plan for the grading window and final eval (cost then reported truthfully). |
-| Cold start during hidden tests | Uptime monitor on `/health` from step 3; database pre-ping and retry. For the grading window only, the human points the monitor at `/ready` (keeps the database awake too) if the provider's free compute hours allow it. Keep only one free Render service in the workspace: one running all month uses up to 744 of the 750 free hours. |
+| Cold start during hidden tests | Render's free service may take longer to answer after inactivity. `/health` and `/ready` are available for checks, and the database pool uses pre-ping. No keep-alive monitor is required; the first request may be delayed. |
 | Groq is down or rate limited | Genie says so; the MCP server and REST API are unaffected. |
 | Dataset may not be publishable | `data/` is gitignored and CI uses a tiny fixture dataset. |
 
@@ -557,7 +557,7 @@ Code written to the readability rules, tests added, all earlier tests green, no 
 - [x] **Check:** tests pass on an empty database (24 passed)
 - [x] **Commit and push:** `feat: database and auth`
 
-### Step 3: MCP skeleton, deployment and keep-alive
+### Step 3: MCP skeleton and deployment
 
 - [x] `/mcp` in `mcp_server.py` with bearer auth and `view_cart` returning an empty cart
 - [x] Use **stateless** Streamable HTTP and read `Authorization: Bearer` on every request. Check the current MCP SDK docs for allowed-host (DNS rebinding) settings and test `/mcp` and `/mcp/` on the deployed URL; both endpoints connected through Inspector
@@ -678,11 +678,10 @@ Start only after Steps 1 to 14 work and the full 40-intent run has zero violatio
 
 ### Step 16: Release
 
-- [ ] Deploy final backend and frontend; confirm the uptime monitor still points at the live `/health`; confirm the cloud database still holds all the data
+- [ ] Deploy final backend and frontend; confirm the live `/health` responds and the cloud database still holds all the data
 - [ ] README: setup, test token, MCP client setup (Claude Desktop, Cursor, Inspector), eval command, real results, free-tier limits, the note that external clients cannot be forced to ask a human, the note that Genie needs an exact `yes` (not "ok") to order, links
 - [ ] `ARCHITECTURE.md`: parts, data model, confirmation flow, consent rules, security limits and known trade-offs (no migrations, token in `sessionStorage`, free-tier hosting, one worker)
 - [ ] **Check:** fresh clone works from the README; order placed on the live site and through `/mcp`; a final eval run is in `reports/`
-- [ ] **Check (human):** decide whether to point the uptime monitor at `/ready` for the grading window (see 2.12)
 - [ ] **Commit and push:** `docs: release`
 
 ### Human final tasks
