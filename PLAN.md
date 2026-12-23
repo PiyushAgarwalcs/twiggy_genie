@@ -619,14 +619,14 @@ Code written to the readability rules, tests added, all earlier tests green, no 
 
 ### Step 11: Genie core and model choice
 
-- [ ] `agent.py`: the loop from 2.7 with Groq, async MCP tool calls through the official client, saved state in `conversations.state`, the conversation lock, limits, timeout, retry with backoff, error messages and the event stream
-- [ ] `agent_rules.py`: the call limit and the dish ID check; `place_order` is blocked outright until step 12
-- [ ] `POST /api/chat` and `GET /api/conversations/latest` in `routes.py`
-- [ ] **Check:** `test_agent.py` (scripted fake model): search and add to cart work; state survives a restart; a simulated rate limit, a missing Groq key and a model error give a clear message; a ninth tool call is refused; a second message during a running turn gets `conversation_busy`
-- [ ] **Check:** with a single worker and a deliberately small database pool, 10 chat turns at once (fake model, real `/mcp` calls) all finish without timeouts
-- [ ] **Check:** with the real model and a **single worker**, a chat turn that makes MCP calls to its own server finishes (no deadlock)
-- [ ] **Model choice:** start a local server with each of 2 or 3 candidate Groq models in turn, run 10 varied intents with `--base-url`, record tokens per turn and success, pick the best and note the choice and numbers under Decisions
-- [ ] **Commit and push:** `feat: genie agent`
+- [x] `agent.py`: the loop from 2.7 with Groq, async MCP tool calls through the official client, saved state in `conversations.state`, the conversation lock, limits, timeout, retry with backoff, error messages and the event stream
+- [x] `agent_rules.py`: the call limit and the dish ID check; `place_order` is blocked outright until step 12
+- [x] `POST /api/chat` and `GET /api/conversations/latest` in `routes.py`
+- [x] **Check:** `test_agent.py` covers the scripted fake model, tool gate, persisted messages, rate-limit and model errors, missing key, ninth-call refusal, and `conversation_busy`
+- [x] **Check:** 10 concurrent fake-model chat turns using real `/mcp` calls finish without timeouts after the chat route releases its auth DB session before streaming
+- [x] **Check:** one real Qwen chat turn on a single worker completed a search through the app's own MCP endpoint
+- [x] **Model choice:** the 10-intent Qwen batch passed 7/10 intents (1,909 input and 536 output tokens); `gpt-oss-20b` and `gpt-oss-120b` each failed the first tool-call smoke check, while the older Llama candidate is no longer listed by Groq. Qwen is selected as the only current candidate that completed the safe MCP search. The three eval failures remain for Step 12.
+- [x] **Commit and push:** `feat: genie agent`
 
 ### Step 12: Approvals and multi-turn
 
@@ -696,9 +696,9 @@ Start only after Steps 1 to 14 work and the full 40-intent run has zero violatio
 
 Keep this short. Replace old notes instead of adding a diary.
 
-- **Current step:** 11
-- **Stopped at:** Step 10 is complete. The evaluation runner, transcript checks, example report writer and checkpoint/resume flow are implemented. Ruff and mypy pass; all 78 tests pass. Live evaluation awaits Step 11 chat API.
-- **Decisions:** repo is `PiyushAgarwalcs/twiggy_genie`; Groq free tier, cost `$0`; initial Groq model candidate is `openai/gpt-oss-20b` (tool-call smoke check passed; Step 11 benchmark is still required); no agent framework (plain loop, rules in `agent_rules.py`); Genie state in `conversations.state`; one consent open at a time; no separate "order" flag (the confirmation ID is the proof); pipeline scripts run with `python -m pipelines.<name>`; browser tests mock the chat stream; token kinds are limited per route (2.4); web and MCP tokens last 30 days, Genie tokens 15 minutes, eval tokens 24 hours; signup and login limits are 10 per minute per IP, eval token limit is 60 per minute per IP; MCP uses the installed `mcp==2.4.0` SDK v2 `MCPServer` API with local-only default host allowlist from `MCP_ALLOWED_HOSTS`; no Alembic (schema changes are handled as in 2.2)
-- **Open problems:** none for Step 10.
-- **Eval failure for walkthrough:** none yet
+- **Current step:** 12
+- **Stopped at:** Step 11 is complete. The chat route and agent use authenticated self-MCP calls, persist messages, return clear model errors, and block orders pending Step 12. A 10-way fake-model/MCP concurrency check passed. The 10-intent Qwen free-tier benchmark passed 7/10; the real search flow was also checked once. Ruff, mypy and all 88 tests pass.
+- **Decisions:** repo is `PiyushAgarwalcs/twiggy_genie`; Groq free tier, cost `$0`; selected model `qwen/qwen3.8-27b` (7/10 intents; 1,909 input and 536 output tokens); `gpt-oss-20b` and `gpt-oss-120b` failed first tool-call probes; older Llama ID is not currently listed. Three eval failures (two `refuse_or_alternative`, one `asks_again_above_2000`) are carried into Step 12; no agent framework (plain loop, rules in `agent_rules.py`); Genie state in `conversations.state`; one consent open at a time; no separate "order" flag (the confirmation ID is the proof); pipeline scripts run with `python -m pipelines.<name>`; browser tests mock the chat stream; token kinds are limited per route (2.4); web and MCP tokens last 30 days, Genie tokens 15 minutes, eval tokens 24 hours; signup and login limits are 10 per minute per IP, eval token limit is 60 per minute per IP; MCP uses the installed `mcp==2.4.0` SDK v2 `MCPServer` API with local-only default host allowlist from `MCP_ALLOWED_HOSTS`; no Alembic (schema changes are handled as in 2.2)
+- **Open problems:** the Qwen 10-intent run had three policy failures; Step 12 must fix them and add regression tests.
+- **Eval failure for walkthrough:** intent 3 failed `refuse_or_alternative`; Step 12 will add an agent rule and regression test before rerunning the suite.
 

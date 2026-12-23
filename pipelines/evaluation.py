@@ -263,7 +263,9 @@ def render_report(transcripts: dict[str, Transcript]) -> str:
         events = transcript.get("events", [])
         if isinstance(events, list):
             tool_calls += sum(
-                event.get("event") == "tool_call" for event in events if isinstance(event, dict)
+                event.get("event") in {"tool", "tool_call"}
+                for event in events
+                if isinstance(event, dict)
             )
     models = sorted(
         {

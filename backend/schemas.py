@@ -274,3 +274,11 @@ class OrderDetail(BaseModel):
     eta_minutes: int | None
     created_at: str
     items: list[OrderItemView]
+
+
+class ChatRequest(BaseModel):
+    """Validates one user message sent to Genie."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    message: str = Field(min_length=1, max_length=4000)

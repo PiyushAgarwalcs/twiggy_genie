@@ -10,9 +10,11 @@ from secrets import token_hex
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.agent import CONVERSATION_LOCKS, chat_events
 from backend.auth import (
     AUTH_RATE,
     EVAL_RATE,
@@ -28,7 +30,7 @@ from backend.catalog import search_restaurants as search_catalog
 from backend.checkout import place_order as place_checkout_order
 from backend.checkout import preview_order as make_order_preview
 from backend.database import get_session
-from backend.models import User
+from backend.models import Conversation, Message, User
 from backend.orders import cancel_order as cancel_user_order
 from backend.orders import get_order as get_user_order
 from backend.orders import list_orders as list_user_orders
@@ -37,6 +39,7 @@ from backend.schemas import (
     ALLOWED_CITIES,
     CartItemRequest,
     CartResponse,
+    ChatRequest,
     CheckoutPreview,
     Diet,
     EvalTokenRequest,
@@ -55,6 +58,48 @@ from backend.schemas import (
 
 router = APIRouter()
 COMMON_AUTH_FAILURE = "Invalid email or password"
+
+
+@router.post("/api/chat")
+async def chat(
+    body: ChatRequest,
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> StreamingResponse:
+    """Streams a Genie response for the authenticated user."""
+    user = await request_user(request, session, "rest")
+    await session.close()
+    lock = CONVERSATION_LOCKS.get(user.id)
+    if lock is not None and lock.locked():
+        raise HTTPException(status_code=409, detail={"code": "conversation_busy"})
+    return StreamingResponse(
+        chat_events(user, body.message),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.get("/api/conversations/latest")
+async def latest_conversation(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> dict[str, object]:
+    """Returns the signed-in user's saved conversation and visible messages."""
+    user = await request_user(request, session, "rest")
+    conversation = await session.scalar(select(Conversation).where(Conversation.user_id == user.id))
+    if conversation is None:
+        return {"conversation_id": None, "messages": []}
+    messages = await session.scalars(
+        select(Message).where(Message.conversation_id == conversation.id).order_by(Message.id)
+    )
+    return {
+        "conversation_id": conversation.id,
+        "messages": [
+            {"role": row.role, "content": row.content, "tool_trace": row.tool_trace}
+            for row in messages
+            if row.role in {"user", "assistant"}
+        ],
+    }
 
 
 def public_user(user: User) -> UserResponse:
