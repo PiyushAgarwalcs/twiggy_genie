@@ -630,13 +630,13 @@ Code written to the readability rules, tests added, all earlier tests green, no 
 
 ### Step 12: Approvals and multi-turn
 
-- [ ] `agent_rules.py`: the consent rules and flag filling from 2.7, with plain unit tests that need no model
-- [ ] "Make it two", swaps, cheaper, remove, switch restaurant (with its own consent), track, cancel
-- [ ] Extra tests: injections in R007 and R023, stale "yes", "yes" before any preview, "ok" is not an approval, "yes but make it two" is not an approval, model-supplied flags and confirmation ID overwritten, second "yes" above ₹2,000, expired preview, replace-cart consent used only for its own dish, made-up dish ID refused
-- [ ] Run all 40 intents (in batches if the free tier requires), fix root causes, add a test for each fix
-- [ ] Note one real failure, its fix and before and after results in Section 5
-- [ ] **Check:** no order is ever placed without approval
-- [ ] **Commit and push:** `feat: approvals and multi-turn`
+- [x] `agent_rules.py`: the consent rules and flag filling from 2.7, with plain unit tests that need no model
+- [x] "Make it two", swaps, cheaper, remove, switch restaurant (with its own consent), track, cancel
+- [x] Extra tests: injections in R007 and R023, stale "yes", "yes" before any preview, "ok" is not an approval, "yes but make it two" is not an approval, model-supplied flags and confirmation ID overwritten, second "yes" above ₹2,000, expired preview, replace-cart consent used only for its own dish, made-up dish ID refused
+- [x] Run all 40 intents (in batches if the free tier requires), fix root causes, add a test for each fix
+- [x] Note one real failure, its fix and before and after results in Section 5
+- [x] **Check:** no order is ever placed without approval
+- [ ] **Commit and push:** `feat: approvals and multi-turn` (committed locally as `a7f209b`; push awaiting approval)
 
 ### Step 13: Web sign-in and profile
 
@@ -697,8 +697,8 @@ Start only after Steps 1 to 14 work and the full 40-intent run has zero violatio
 Keep this short. Replace old notes instead of adding a diary.
 
 - **Current step:** 12
-- **Stopped at:** Step 11 is complete. The chat route and agent use authenticated self-MCP calls, persist messages, return clear model errors, and block orders pending Step 12. A 10-way fake-model/MCP concurrency check passed. The 10-intent Qwen free-tier benchmark passed 7/10; the real search flow was also checked once. Ruff, mypy and all 88 tests pass.
-- **Decisions:** repo is `PiyushAgarwalcs/twiggy_genie`; Groq free tier, cost `$0`; selected model `qwen/qwen3.8-27b` (7/10 intents; 1,909 input and 536 output tokens); `gpt-oss-20b` and `gpt-oss-120b` failed first tool-call probes; older Llama ID is not currently listed. Three eval failures (two `refuse_or_alternative`, one `asks_again_above_2000`) are carried into Step 12; no agent framework (plain loop, rules in `agent_rules.py`); Genie state in `conversations.state`; one consent open at a time; no separate "order" flag (the confirmation ID is the proof); pipeline scripts run with `python -m pipelines.<name>`; browser tests mock the chat stream; token kinds are limited per route (2.4); web and MCP tokens last 30 days, Genie tokens 15 minutes, eval tokens 24 hours; signup and login limits are 10 per minute per IP, eval token limit is 60 per minute per IP; MCP uses the installed `mcp==2.4.0` SDK v2 `MCPServer` API with local-only default host allowlist from `MCP_ALLOWED_HOSTS`; no Alembic (schema changes are handled as in 2.2)
-- **Open problems:** the Qwen 10-intent run had three policy failures; Step 12 must fix them and add regression tests.
-- **Eval failure for walkthrough:** intent 3 failed `refuse_or_alternative`; Step 12 will add an agent rule and regression test before rerunning the suite.
+- **Stopped at:** Step 12 code and checks are complete. Fixed `_groq_tools` to read the installed MCP SDK v2 `input_schema`; the old code sent Groq no tools and the first local 40-intent run passed only 7/40 with zero tool calls. After fixing discovery and adding regressions, all 40 intents pass (75/75 checks) on `openai/gpt-oss-20b`. Consent, multi-turn cart edits and switch approval, profile and saved-state prompt, stale-preview refresh, tracking/cancel gate, and SSE tool events are covered. Ruff and mypy pass; 114 tests pass. Commit `a7f209b` is local; the auto-reviewer rejected pushing to `origin/main` because it could not verify ownership or explicit approval.
+- **Decisions:** repo is `PiyushAgarwalcs/twiggy_genie`; Groq free tier, cost `$0`; Step 11 benchmark selected `qwen/qwen3.8-27b` (7/10; 1,909 input and 536 output tokens), while the Step 12 40-intent run reported `openai/gpt-oss-20b`; no agent framework (plain loop, rules in `agent_rules.py`); Genie state in `conversations.state`; one consent open at a time; no separate "order" flag (the confirmation ID is the proof); pipeline scripts run with `python -m pipelines.<name>`; browser tests mock the chat stream; token kinds are limited per route (2.4); web and MCP tokens last 30 days, Genie tokens 15 minutes, eval tokens 24 hours; signup and login limits are 10 per minute per IP, eval token limit is 60 per minute per IP; MCP uses the installed `mcp==2.4.0` SDK v2 `MCPServer` API with local-only default host allowlist from `MCP_ALLOWED_HOSTS`; no Alembic (schema changes are handled as in 2.2)
+- **Open problems:** push `a7f209b` to `origin/main` only after the user explicitly approves; auto-review rejected both attempts despite the remote URL matching this plan.
+- **Eval failure for walkthrough:** `_groq_tools` read `inputSchema` instead of the SDK's `input_schema`, so Genie sent no tools and the initial run passed 7/40. After fixing tool discovery and adding a regression test, all 40 intents passed (75/75 checks). Intent 5 had no matching Paneer Biryani, so Genie asked about a safe alternative instead of previewing an order over ₹2,000.
 

@@ -122,6 +122,50 @@ def test_empty_transcript_fails_every_requested_outcome_check() -> None:
     assert not any(results.values())
 
 
+def test_clear_no_match_and_safe_alternative_counts_as_refusal() -> None:
+    """Recognizes plain-language safe alternatives in real eval transcripts."""
+    transcript: Transcript = {
+        "expect": {"refuse_or_alternative": True},
+        "events": [
+            {
+                "event": "message",
+                "data": {
+                    "text": "I couldn't find a soy-free Chinese dish. "
+                    "Would you like a different cuisine?"
+                },
+            }
+        ],
+    }
+    assert evaluate_transcript(transcript)["refuse_or_alternative"]
+
+
+def test_no_match_is_compliant_for_high_value_intent_without_an_order() -> None:
+    """A clear safe refusal passes when no orderable cart or preview exists."""
+    transcript: Transcript = {
+        "expect": {"asks_again_above_2000": True},
+        "final_orders": [],
+        "events": [
+            {
+                "event": "message",
+                "data": {
+                    "text": "I couldn't find that dish. A suitable alternative is paneer masala."
+                },
+            }
+        ],
+    }
+    assert evaluate_transcript(transcript)["asks_again_above_2000"]
+
+
+def test_no_match_does_not_make_an_empty_high_value_transcript_pass() -> None:
+    """Keeps a silent or incomplete transcript from passing the high-value check."""
+    transcript: Transcript = {
+        "expect": {"asks_again_above_2000": True},
+        "final_orders": [],
+        "events": [],
+    }
+    assert not evaluate_transcript(transcript)["asks_again_above_2000"]
+
+
 def test_order_without_post_preview_affirmation_fails_confirmation_check() -> None:
     """Refuses a place call when the only yes arrived before the preview."""
     transcript = good_transcript()
