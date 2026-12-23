@@ -72,10 +72,15 @@ async def context_user(ctx: Context) -> User:
 
 
 @mcp.tool(
-    name="search_restaurants", description="Find safe restaurants and matching dishes in your city."
+    name="search_restaurants",
+    description=(
+        "Find safe dishes in a requested or saved city. Set include_unavailable=true to learn "
+        "why matching dishes are blocked. Use Bengaluru for Bangalore."
+    ),
 )
 async def search_restaurants_tool(
     ctx: Context,
+    city: str | None = None,
     text: str | None = None,
     cuisine: str | None = None,
     price_band: Annotated[int | None, Field(ge=1, le=4)] = None,
@@ -85,14 +90,16 @@ async def search_restaurants_tool(
     diet: Diet | None = None,
     excluded_allergens: list[str] | None = None,
     min_spice: Annotated[int | None, Field(ge=0, le=5)] = None,
+    include_unavailable: bool = False,
 ) -> list[RestaurantCatalog]:
-    """Searches the user's city without exposing restaurant descriptions."""
+    """Searches a requested or saved city and can explain blocked matches."""
     user = await context_user(ctx)
     try:
         async with SessionFactory() as session:
             return await search_restaurants(
                 session,
                 user,
+                city=city,
                 text=text,
                 cuisine=cuisine,
                 price_band=price_band,
@@ -102,6 +109,7 @@ async def search_restaurants_tool(
                 diet=diet,
                 excluded_allergens=excluded_allergens,
                 min_spice=min_spice,
+                include_unavailable=include_unavailable,
             )
     except ValueError as error:
         raise tool_failure("search_rejected", str(error), "Adjust the search filters.") from error

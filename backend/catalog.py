@@ -13,10 +13,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.guardrails import check_dish_eligibility, estimate_eta
 from backend.models import Dish, Restaurant, User
-from backend.schemas import CatalogDish, Diet, RestaurantCatalog
+from backend.schemas import ALLOWED_CITIES, CatalogDish, Diet, RestaurantCatalog
 
 MAX_RESTAURANTS = 5
 MAX_DISHES_PER_RESTAURANT = 3
+CITY_ALIASES = {"bangalore": "Bengaluru", "banglore": "Bengaluru"}
+
+
+def normalize_city(city: str) -> str:
+    """Returns a supported canonical city name or rejects an unknown location."""
+    normalized = city.strip().casefold()
+    normalized = CITY_ALIASES.get(normalized, normalized).casefold()
+    for supported_city in ALLOWED_CITIES:
+        if supported_city.casefold() == normalized:
+            return supported_city
+    raise ValueError(f"Unsupported city: {city}")
 
 
 async def city_average(session: AsyncSession, city: str) -> tuple[float, float]:
@@ -88,7 +99,7 @@ def restaurant_result(
 
 
 def restaurant_query(
-    user: User,
+    city: str,
     text: str | None,
     cuisine: str | None,
     price_band: int | None,
@@ -96,8 +107,7 @@ def restaurant_query(
 ) -> tuple[Select[tuple[Restaurant]], str | None]:
     """Builds indexed restaurant filters and remembers direct text matches."""
     statement = select(Restaurant)
-    if user.city:
-        statement = statement.where(Restaurant.city == user.city)
+    statement = statement.where(Restaurant.city == city)
     if cuisine:
         statement = statement.where(Restaurant.cuisine.ilike(f"%{cuisine.strip()}%"))
     if price_band is not None:
@@ -129,9 +139,15 @@ async def search_restaurants(
     diet: Diet | None = None,
     excluded_allergens: list[str] | None = None,
     min_spice: int | None = None,
+    city: str | None = None,
+    include_unavailable: bool = False,
 ) -> list[RestaurantCatalog]:
-    """Returns up to five restaurants with their best eligible dishes."""
-    statement, search_text = restaurant_query(user, text, cuisine, price_band, min_rating)
+    """Returns safe matches, or matching blocked dishes when explicitly requested."""
+    requested_city = city or user.city
+    if not requested_city:
+        raise ValueError("Choose a city or save one in your profile before searching.")
+    search_city = normalize_city(requested_city)
+    statement, search_text = restaurant_query(search_city, text, cuisine, price_band, min_rating)
     restaurants = list((await session.scalars(statement)).all())
     if not restaurants:
         return []
@@ -176,7 +192,7 @@ async def search_restaurants(
                 requested_allergens=excluded_allergens,
                 max_price=max_price,
             )
-            if not allowed:
+            if not allowed and not include_unavailable:
                 continue
             item = catalog_dish(dish, restaurant, user, *average, allowed, reason)
             if max_eta is not None and item.eta_minutes > max_eta:

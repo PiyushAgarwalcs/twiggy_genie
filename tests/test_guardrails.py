@@ -122,9 +122,7 @@ def test_allergens_normalize_aliases_and_accumulate() -> None:
 def test_unknown_allergen_is_rejected() -> None:
     """Refuses an allergen name the app does not support."""
     with pytest.raises(ValueError, match="Unknown allergen"):
-        guardrails.check_dish_eligibility(
-            make_dish(), make_restaurant(), "nonveg", ["mystery"]
-        )
+        guardrails.check_dish_eligibility(make_dish(), make_restaurant(), "nonveg", ["mystery"])
 
 
 def test_egg_allergy_blocks_egg_type_even_without_dish_metadata() -> None:
@@ -151,9 +149,7 @@ def test_closed_restaurant_is_blocked_when_hours_check_is_disabled(
 def test_overnight_opening_hours_use_ist() -> None:
     """Accepts an overnight window before its close and rejects after it."""
     restaurant = make_restaurant(open_hours="18:00-02:00")
-    assert guardrails.opening_hours_allow_order(
-        restaurant, datetime(2026, 1, 1, 1, 59, tzinfo=IST)
-    )
+    assert guardrails.opening_hours_allow_order(restaurant, datetime(2026, 1, 1, 1, 59, tzinfo=IST))
     assert not guardrails.opening_hours_allow_order(
         restaurant, datetime(2026, 1, 1, 2, 0, tzinfo=IST)
     )
@@ -205,10 +201,12 @@ def catalog_data(client: TestClient) -> Iterator[dict[str, str]]:
     suffix = uuid4().hex[:6].upper()
     restaurant_id = f"R{suffix}"
     closed_id = f"C{suffix}"
+    chennai_id = f"N{suffix}"
     veg_id = f"V{suffix}"
     egg_id = f"E{suffix}"
     peanut_id = f"P{suffix}"
     closed_dish_id = f"X{suffix}"
+    chennai_dish_id = f"A{suffix}"
 
     async def insert_rows(session: AsyncSession) -> None:
         session.add_all(
@@ -226,6 +224,19 @@ def catalog_data(client: TestClient) -> Iterator[dict[str, str]]:
                     open_hours="00:00-23:59",
                     is_open=False,
                     price_band=4,
+                ),
+                Restaurant(
+                    id=chennai_id,
+                    name="Chennai Tiffin House",
+                    city="Chennai",
+                    cuisine="North Indian",
+                    description="not returned",
+                    lat=13.08,
+                    lng=80.27,
+                    rating=4.2,
+                    open_hours="00:00-23:59",
+                    is_open=True,
+                    price_band=2,
                 ),
             ]
         )
@@ -280,6 +291,18 @@ def catalog_data(client: TestClient) -> Iterator[dict[str, str]]:
                     prep_minutes=10,
                     rating=4.0,
                 ),
+                Dish(
+                    id=chennai_dish_id,
+                    restaurant_id=chennai_id,
+                    name="City Aloo Paratha",
+                    veg_type="veg",
+                    jain_friendly=True,
+                    spice_level=1,
+                    allergens=[],
+                    price=Decimal("180.00"),
+                    prep_minutes=15,
+                    rating=4.3,
+                ),
             ]
         )
         await session.commit()
@@ -289,6 +312,8 @@ def catalog_data(client: TestClient) -> Iterator[dict[str, str]]:
     yield {
         "restaurant_id": restaurant_id,
         "closed_id": closed_id,
+        "chennai_id": chennai_id,
+        "chennai_dish_id": chennai_dish_id,
         "veg_id": veg_id,
         "egg_id": egg_id,
         "peanut_id": peanut_id,
@@ -296,9 +321,9 @@ def catalog_data(client: TestClient) -> Iterator[dict[str, str]]:
     }
 
     async def remove_rows(session: AsyncSession) -> None:
-        dish_ids = [veg_id, egg_id, peanut_id, closed_dish_id]
+        dish_ids = [veg_id, egg_id, peanut_id, closed_dish_id, chennai_dish_id]
         await session.execute(delete(Dish).where(Dish.id.in_(dish_ids)))
-        restaurant_ids = [restaurant_id, closed_id]
+        restaurant_ids = [restaurant_id, closed_id, chennai_id]
         await session.execute(delete(Restaurant).where(Restaurant.id.in_(restaurant_ids)))
         await session.commit()
 
@@ -327,9 +352,7 @@ def test_catalog_routes_apply_each_search_filter_and_hide_descriptions(
     assert client.get(f"{base}?max_eta=1", headers=headers).json() == []
     vegetarian = client.get(f"{base}?diet=veg", headers=headers).json()
     assert all(
-        dish["veg_type"] == "veg"
-        for restaurant in vegetarian
-        for dish in restaurant["dishes"]
+        dish["veg_type"] == "veg" for restaurant in vegetarian for dish in restaurant["dishes"]
     )
     peanut_free = client.get(f"{base}?excluded_allergens=peanuts", headers=headers).json()
     assert all(
@@ -339,6 +362,23 @@ def test_catalog_routes_apply_each_search_filter_and_hide_descriptions(
     )
     spicy = client.get(f"{base}?min_spice=5", headers=headers).json()
     assert all(dish["spice_level"] >= 5 for restaurant in spicy for dish in restaurant["dishes"])
+    city_result = client.get(
+        f"{base}?city=Chennai&text=City%20Aloo%20Paratha", headers=headers
+    ).json()
+    assert city_result[0]["id"] == catalog_data["chennai_id"]
+    alias_response = client.get(
+        f"{base}?city=Bangalore&text=Special%20Veg%20Dosa", headers=headers
+    )
+    assert alias_response.status_code == 200, alias_response.text
+    alias_result = alias_response.json()
+    assert alias_result[0]["id"] == catalog_data["restaurant_id"]
+    no_city_results = client.get(f"{base}?city=NotARealCity", headers=headers)
+    assert no_city_results.status_code == 422
+    unavailable = client.get(
+        f"{base}?text=Closed%20Cafe%20Soup&include_unavailable=true", headers=headers
+    ).json()
+    assert unavailable[0]["dishes"][0]["allowed"] is False
+    assert unavailable[0]["dishes"][0]["reason"] == "restaurant is closed"
     assert "description" not in client.get(base, headers=headers).text
 
 

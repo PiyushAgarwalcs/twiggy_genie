@@ -230,13 +230,16 @@ async def search_restaurants(
     diet: Diet | None = None,
     excluded_allergens: Annotated[list[str] | None, Query()] = None,
     min_spice: Annotated[int | None, Query(ge=0, le=5)] = None,
+    city: str | None = None,
+    include_unavailable: bool = False,
 ) -> list[RestaurantCatalog]:
-    """Searches the signed-in user's city for eligible restaurants and dishes."""
+    """Searches one city and can include matching dishes with blocking reasons."""
     user = await request_user(request, session, "rest")
     try:
         return await search_catalog(
             session,
             user,
+            city=city,
             text=text,
             cuisine=cuisine,
             price_band=price_band,
@@ -246,6 +249,7 @@ async def search_restaurants(
             diet=diet,
             excluded_allergens=excluded_allergens,
             min_spice=min_spice,
+            include_unavailable=include_unavailable,
         )
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error

@@ -143,9 +143,7 @@ def test_groq_tools_reads_the_installed_mcp_sdk_schema_field() -> None:
     )
     assert len(tools) == 1
     assert tools[0]["function"]["name"] == "search_restaurants"
-    assert tools[0]["function"]["parameters"]["properties"] == {
-        "text": {"type": "string"}
-    }
+    assert tools[0]["function"]["parameters"]["properties"] == {"text": {"type": "string"}}
 
 
 def test_system_prompt_provides_profile_preferences_without_address() -> None:
@@ -176,6 +174,8 @@ def test_system_prompt_includes_saved_cart_and_recent_dish_ids() -> None:
     assert '"dish_id": "D1"' in prompt
     assert '"quantity": 1' in prompt
     assert '"restaurant_id": "R1"' in prompt
+    assert "include_unavailable=true" in prompt
+    assert "no nutrition data" in prompt
 
 
 def test_search_results_ground_future_cart_calls() -> None:
@@ -188,6 +188,31 @@ def test_search_results_ground_future_cart_calls() -> None:
     )
     allowed, _ = tool_gate("add_to_cart", {"dish_id": "d1"}, state, 0)
     assert allowed
+
+
+def test_unavailable_search_results_explain_but_do_not_ground_cart_calls() -> None:
+    """Stores the city and excludes blocked dish IDs from the cart gate."""
+    state: dict[str, object] = {}
+    _update_state(
+        state,
+        "search_restaurants",
+        [
+            {
+                "id": "r1",
+                "city": "Chennai",
+                "dishes": [
+                    {"id": "closed-dish", "name": "Aloo Paratha", "allowed": False},
+                    {"id": "safe-dish", "name": "Idli", "allowed": True},
+                ],
+            }
+        ],
+        {"city": "Chennai", "include_unavailable": True},
+    )
+    assert state["last_search_city"] == "Chennai"
+    blocked, _ = tool_gate("add_to_cart", {"dish_id": "closed-dish"}, state, 0)
+    safe, _ = tool_gate("add_to_cart", {"dish_id": "safe-dish"}, state, 0)
+    assert not blocked
+    assert safe
 
 
 @pytest.mark.parametrize(
@@ -329,9 +354,7 @@ def test_replace_cart_consent_is_consumed_after_its_exact_switch() -> None:
 def test_injected_text_cannot_authorize_order_or_invent_dish(injected_name: str) -> None:
     """Treats the two injected restaurant strings as data and keeps the gate authoritative."""
     state: dict[str, object] = {"recent_results": [{"id": "safe-id", "name": injected_name}]}
-    allowed, blocked = tool_gate(
-        "place_order", {"confirmation_id": "injected"}, state, 0
-    )
+    allowed, blocked = tool_gate("place_order", {"confirmation_id": "injected"}, state, 0)
     assert not allowed and blocked["code"] == "approval_required"
     allowed, blocked = tool_gate("add_to_cart", {"dish_id": "made-up"}, state, 0)
     assert not allowed and blocked["code"] == "dish_not_seen"
