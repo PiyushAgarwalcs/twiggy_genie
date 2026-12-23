@@ -153,9 +153,10 @@ def test_cancelled_order_never_advances(client: TestClient, order_data: dict[str
     """Keeps a cancelled order terminal when the simulator runs later."""
     placed = create_order(client, order_data)
     token = order_data["token"]
-    assert client.post(
-        f"/api/orders/{placed['id']}/cancel", headers=auth(token)
-    ).json()["status"] == "CANCELLED"
+    assert (
+        client.post(f"/api/orders/{placed['id']}/cancel", headers=auth(token)).json()["status"]
+        == "CANCELLED"
+    )
 
     async def advance(session: AsyncSession) -> None:
         await orders.advance_active_orders(session)
@@ -208,6 +209,7 @@ def test_cancel_racing_simulator_never_resurrects_cancelled_order(
 
     final_status = run_database_action(race)
     if final_status == "CANCELLED":
+
         async def advance_again(session: AsyncSession) -> None:
             await orders.advance_active_orders(session)
 
@@ -251,17 +253,14 @@ async def test_idle_simulator_does_not_repeat_database_queries(
             return None
 
     class FakeSessionContext:
-        async def __aenter__(self) -> FakeSession:
-            return FakeSession()
+        async def __aenter__(self) -> AsyncSession:
+            return cast(AsyncSession, FakeSession())
 
         async def __aexit__(self, *_: object) -> None:
             return None
 
     fake_wake = asyncio.Event()
-    monkeypatch.setattr(orders, "ORDER_WAKE", fake_wake)
-    monkeypatch.setattr(orders, "SessionFactory", FakeSessionContext)
-    monkeypatch.setattr(orders, "ORDER_STATUS_INTERVAL_SECONDS", 0.01)
-    task = asyncio.create_task(orders.run_order_simulator())
+    task = asyncio.create_task(orders.run_order_simulator(fake_wake, FakeSessionContext, 0.01))
     fake_wake.set()
     try:
         await asyncio.sleep(0.05)
@@ -273,7 +272,7 @@ async def test_idle_simulator_does_not_repeat_database_queries(
 
 
 @pytest.mark.asyncio
-async def test_new_order_wakes_simulator(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_new_order_wakes_simulator() -> None:
     """Runs a database check after a newly placed order wakes the idle loop."""
     scalar_calls = 0
     execute_calls = 0
@@ -297,21 +296,18 @@ async def test_new_order_wakes_simulator(monkeypatch: pytest.MonkeyPatch) -> Non
             return None
 
     class FakeSessionContext:
-        async def __aenter__(self) -> FakeSession:
-            return FakeSession()
+        async def __aenter__(self) -> AsyncSession:
+            return cast(AsyncSession, FakeSession())
 
         async def __aexit__(self, *_: object) -> None:
             return None
 
     event = asyncio.Event()
-    monkeypatch.setattr(orders, "ORDER_WAKE", event)
-    monkeypatch.setattr(orders, "SessionFactory", FakeSessionContext)
-    monkeypatch.setattr(orders, "ORDER_STATUS_INTERVAL_SECONDS", 0.01)
-    task = asyncio.create_task(orders.run_order_simulator())
+    task = asyncio.create_task(orders.run_order_simulator(event, FakeSessionContext, 0.01))
     try:
         await asyncio.sleep(0.02)
         assert scalar_calls == 0
-        orders.wake_order_simulator()
+        event.set()
         await asyncio.sleep(0.05)
         assert scalar_calls == 1
         assert execute_calls == 1

@@ -3,3 +3,6 @@
 node_modules/
 __pycache__/
 .next/
+reports/.eval_progress.json
+reports/.evaluation-test-*.json
+reports/.evaluation-test-*.md

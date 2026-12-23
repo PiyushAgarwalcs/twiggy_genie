@@ -6,6 +6,8 @@ Key rules           : cancelled orders cannot advance; idle simulator sleeps wit
 """
 
 import asyncio
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -62,16 +64,21 @@ async def advance_active_orders(session: AsyncSession) -> bool:
     return has_more
 
 
-async def run_order_simulator() -> None:
+async def run_order_simulator(
+    wake_event: asyncio.Event | None = None,
+    session_factory: Callable[[], AbstractAsyncContextManager[AsyncSession]] = SessionFactory,
+    status_interval_seconds: float = ORDER_STATUS_INTERVAL_SECONDS,
+) -> None:
     """Sleeps while idle and advances active orders at the configured interval."""
+    simulator_wake = wake_event or ORDER_WAKE
     while True:
-        await ORDER_WAKE.wait()
-        ORDER_WAKE.clear()
-        async with SessionFactory() as session:
+        await simulator_wake.wait()
+        simulator_wake.clear()
+        async with session_factory() as session:
             active = await active_order_exists(session)
         while active:
-            await asyncio.sleep(ORDER_STATUS_INTERVAL_SECONDS)
-            async with SessionFactory() as session:
+            await asyncio.sleep(status_interval_seconds)
+            async with session_factory() as session:
                 active = await advance_active_orders(session)
 
 
