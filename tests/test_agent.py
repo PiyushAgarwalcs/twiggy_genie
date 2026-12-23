@@ -26,6 +26,7 @@ from mcp import ClientSession
 
 from backend import agent
 from backend.agent import (
+    _cities_in_message,
     _groq_tools,
     _normalize_tool_arguments,
     _system_prompt,
@@ -161,6 +162,24 @@ def test_system_prompt_provides_profile_preferences_without_address() -> None:
     assert 'allergens=["shellfish"]' in prompt
     assert "budget=500" in prompt
     assert "private street address" not in prompt
+    assert "never claim a dish is absent from the whole" in prompt
+    assert "Never call a dish healthy" in prompt
+
+
+@pytest.mark.parametrize(
+    ("message", "cities"),
+    [
+        ("aloo paratha in Chennai", ["Chennai"]),
+        ("anything in Bangalore", ["Bengaluru"]),
+        ("compare Chennai and banglore", ["Chennai", "Bengaluru"]),
+        ("any dish", []),
+    ],
+)
+def test_explicit_cities_are_extracted_from_the_user_message(
+    message: str, cities: list[str]
+) -> None:
+    """Keeps the user's location explicit even when the model omits it from tool args."""
+    assert _cities_in_message(message) == cities
 
 
 def test_system_prompt_includes_saved_cart_and_recent_dish_ids() -> None:

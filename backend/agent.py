@@ -29,6 +29,7 @@ from backend.auth import issue_token
 from backend.config import GROQ_API_KEY, GROQ_MODEL, MCP_URL
 from backend.database import SessionFactory
 from backend.models import Conversation, Message, User
+from backend.schemas import ALLOWED_CITIES
 
 logger = logging.getLogger(__name__)
 CONVERSATION_LOCKS: dict[int, asyncio.Lock] = {}
@@ -44,10 +45,13 @@ SYSTEM_PROMPT = (
     "question only when a required detail is missing. City searches accept a city argument; map "
     "Bangalore to Bengaluru and search each named city separately. Never claim a city was searched "
     "unless a tool call included that city. If no safe match is found, repeat the same search with "
-    "include_unavailable=true and explain the tool-provided blocking reason. If the requested dish "
-    "is absent, search the same city without a dish keyword and offer actual safe alternatives. "
-    "Availability is based on the seed dataset's open flag and hours, not live stock. Do not call "
-    "food healthy or make nutrition claims; the dataset has no nutrition data. If neither the "
+    "include_unavailable=true and explain the tool-provided blocking reason. An empty result only "
+    "means this query returned no catalog matches: never claim a dish is absent from the whole "
+    "dataset or that city menus do not list it. If the requested dish is absent, search the same "
+    "city without a dish keyword and offer actual safe alternatives. Availability uses seeded open "
+    "flags and hours, not live stock or restaurant confirmation. Never call a dish healthy, light, "
+    "wholesome, or nutritious and never infer health from a cuisine label; the dataset has no "
+    "nutrition data. If neither the "
     "current/recent request nor profile has a city, ask for one before searching. If results are "
     "already in the "
     "conversation, summarize them instead of searching again or asking for optional filters. "
@@ -278,6 +282,19 @@ def _normalize_tool_arguments(tool_name: str, arguments: dict[str, object]) -> d
         if isinstance(search_filter, str) and "spicy" in search_filter.casefold():
             normalized.setdefault("min_spice", 3)
     return normalized
+
+
+def _cities_in_message(message: str) -> list[str]:
+    """Returns supported city names explicitly mentioned by the user, in mention order."""
+    aliases = {"bangalore": "Bengaluru", "banglore": "Bengaluru"}
+    names = {city.casefold(): city for city in ALLOWED_CITIES}
+    names.update(aliases)
+    matches: list[tuple[int, str]] = []
+    for phrase, city in names.items():
+        match = re.search(rf"(?<![\w]){re.escape(phrase)}(?![\w])", message, re.IGNORECASE)
+        if match is not None:
+            matches.append((match.start(), city))
+    return list(dict.fromkeys(city for _, city in sorted(matches)))
 
 
 def _exception_type_names(error: BaseException) -> set[str]:
@@ -565,6 +582,24 @@ async def chat_events(user: User, message: str) -> AsyncIterator[str]:
                             arguments = _normalize_tool_arguments(
                                 tool_name, cast(dict[str, object], decoded)
                             )
+                            if tool_name == "search_restaurants":
+                                mentioned_cities = _cities_in_message(message)
+                                requested_city = arguments.get("city")
+                                canonical_requested = (
+                                    requested_city.casefold()
+                                    if isinstance(requested_city, str)
+                                    else None
+                                )
+                                mentioned_keys = {city.casefold() for city in mentioned_cities}
+                                if mentioned_cities and canonical_requested not in mentioned_keys:
+                                    arguments["city"] = mentioned_cities[0]
+                                elif (
+                                    not isinstance(requested_city, str)
+                                    or not requested_city.strip()
+                                ):
+                                    remembered_city = state.get("last_search_city") or user.city
+                                    if isinstance(remembered_city, str) and remembered_city:
+                                        arguments["city"] = remembered_city
                             allowed, result = tool_gate(tool_name, arguments, state, call_count)
                             if allowed:
                                 tool_result = await mcp_session.call_tool(tool_name, arguments)
