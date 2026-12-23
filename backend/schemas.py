@@ -244,3 +244,33 @@ class OrderResponse(BaseModel):
     total: Decimal
     eta_minutes: int
     items: list[CartLine]
+
+
+class OrderSummary(BaseModel):
+    """Returns an order's public status and basic totals."""
+
+    id: int
+    status: str
+    total: Decimal
+    created_at: str
+
+
+class OrderItemView(BaseModel):
+    """Returns a purchased line from its immutable order snapshot."""
+
+    dish_id: str
+    name: str
+    quantity: int
+    unit_price: Decimal
+    line_total: Decimal
+
+
+class OrderDetail(BaseModel):
+    """Returns one order with its saved lines and current ETA estimate."""
+
+    id: int
+    status: str
+    total: Decimal
+    eta_minutes: int | None
+    created_at: str
+    items: list[OrderItemView]

@@ -29,6 +29,9 @@ from backend.checkout import place_order as place_checkout_order
 from backend.checkout import preview_order as make_order_preview
 from backend.database import get_session
 from backend.models import User
+from backend.orders import cancel_order as cancel_user_order
+from backend.orders import get_order as get_user_order
+from backend.orders import list_orders as list_user_orders
 from backend.schemas import (
     ALLOWED_ALLERGENS,
     ALLOWED_CITIES,
@@ -39,7 +42,9 @@ from backend.schemas import (
     EvalTokenRequest,
     LoginRequest,
     OptionsResponse,
+    OrderDetail,
     OrderResponse,
+    OrderSummary,
     PlaceOrderRequest,
     ProfileUpdate,
     RestaurantCatalog,
@@ -267,6 +272,45 @@ async def place_checkout(
             body.high_value_confirmed,
             body.budget_override_confirmed,
         )
+    except ValueError as error:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.get("/api/orders", response_model=list[OrderSummary])
+async def read_orders(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> list[OrderSummary]:
+    """Lists the authenticated user's recent orders."""
+    user = await request_user(request, session, "rest")
+    return await list_user_orders(session, user)
+
+
+@router.get("/api/orders/{order_id}", response_model=OrderDetail)
+async def read_order(
+    order_id: int,
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> OrderDetail:
+    """Returns a single order owned by the authenticated user."""
+    user = await request_user(request, session, "rest")
+    result = await get_user_order(session, user, order_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    return result
+
+
+@router.post("/api/orders/{order_id}/cancel", response_model=OrderDetail)
+async def cancel_checkout(
+    order_id: int,
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> OrderDetail:
+    """Cancels an order while it is placed or accepted."""
+    user = await request_user(request, session, "rest")
+    try:
+        return await cancel_user_order(session, user, order_id)
     except ValueError as error:
         await session.rollback()
         raise HTTPException(status_code=409, detail=str(error)) from error

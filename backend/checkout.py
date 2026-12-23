@@ -154,6 +154,9 @@ async def place_order(
     cart.request_limits = {}
     cart.version += 1
     await session.commit()
+    from backend.orders import wake_order_simulator
+
+    wake_order_simulator()
     return OrderResponse(
         id=order.id,
         status=order.status,

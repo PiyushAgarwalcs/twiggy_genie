@@ -16,6 +16,7 @@ from backend.auth import delete_expired_tokens, delete_old_eval_users
 from backend.database import SessionFactory, engine
 from backend.mcp_server import mcp, mcp_http_app
 from backend.models import Base
+from backend.orders import run_order_simulator, wake_order_simulator
 from backend.routes import router
 
 
@@ -37,13 +38,20 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await delete_expired_tokens(session)
         await delete_old_eval_users(session)
     cleanup_task = asyncio.create_task(cleanup_loop())
+    wake_order_simulator()
+    simulator_task = asyncio.create_task(run_order_simulator())
     try:
         async with mcp.session_manager.run():
             yield
     finally:
         cleanup_task.cancel()
+        simulator_task.cancel()
         try:
             await cleanup_task
+        except asyncio.CancelledError:
+            pass
+        try:
+            await simulator_task
         except asyncio.CancelledError:
             pass
         await engine.dispose()

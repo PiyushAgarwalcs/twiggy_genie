@@ -593,12 +593,13 @@ Code written to the readability rules, tests added, all earlier tests green, no 
 - [x] `checkout.py`: preview with all rechecks and `required_flags`; its REST routes
 - [x] Place order in one transaction with an atomic confirmation update and the full recheck from 2.5; empty the cart afterwards
 - [x] **Check:** `test_checkout.py` covers missing, expired, reused, foreign and stale ID; ₹1,999, ₹2,000, ₹2,001; missing flags; a profile allergen added after the preview; a restaurant closed after the preview; two calls at once give exactly one order
-- [ ] **Commit and push:** `feat: confirmed checkout`
+- [x] **Commit and push:** `feat: confirmed checkout`
 
 ### Step 8: Order lifecycle
 
-- [ ] `orders.py`: simulator loop with configurable speed that sleeps when no order is active (2.5), track and cancel, list and detail routes; started from `main.py`
-- [ ] **Check:** `test_orders.py` covers order of states, late cancel fails, cancelled order stays cancelled, cancel racing the simulator, no database queries while idle, a new order wakes the loop
+- [x] `orders.py`: simulator loop with configurable speed that sleeps when no order is active (2.5), track and cancel, list and detail routes; started from `main.py`
+- [x] **Check:** `test_orders.py` covers order of states, late cancel fails, cancelled order stays cancelled, cancel racing the simulator, no database queries while idle, a new order wakes the loop
+- [ ] **Commit and push:** `feat: order lifecycle`
 - [ ] **Commit and push:** `feat: order lifecycle`
 
 ### Step 9: All eight tools
@@ -695,8 +696,8 @@ Start only after Steps 1 to 14 work and the full 40-intent run has zero violatio
 
 Keep this short. Replace old notes instead of adding a diary.
 
-- **Current step:** 8
-- **Stopped at:** Step 7 is complete. Checkout previews recheck cart eligibility and return a ten-minute confirmation with budget and high-value approval flags. Order placement locks the cart, rechecks eligibility, limits, budget and approvals, atomically consumes the confirmation, snapshots line names and prices, and clears the cart. Tests cover expiry, foreign/reused/stale IDs, ₹1,999/₹2,000/₹2,001, changed allergens and restaurant closure, and concurrent placement. Ruff and mypy pass; all 63 tests pass.
+- **Current step:** 9
+- **Stopped at:** Step 8 is complete. Orders can be listed, viewed, and cancelled while PLACED or ACCEPTED. The single-worker simulator moves active orders through all five states at a configurable interval, with conditional updates protecting cancellation races. It makes no repeated database calls while idle and wakes after checkout. Ruff and mypy pass; all 70 tests pass.
 - **Decisions:** repo is `PiyushAgarwalcs/twiggy_genie`; Groq free tier, cost `$0`; initial Groq model candidate is `openai/gpt-oss-20b` (tool-call smoke check passed; Step 11 benchmark is still required); no agent framework (plain loop, rules in `agent_rules.py`); Genie state in `conversations.state`; one consent open at a time; no separate "order" flag (the confirmation ID is the proof); pipeline scripts run with `python -m pipelines.<name>`; browser tests mock the chat stream; token kinds are limited per route (2.4); web and MCP tokens last 30 days, Genie tokens 15 minutes, eval tokens 24 hours; signup and login limits are 10 per minute per IP, eval token limit is 60 per minute per IP; MCP uses the installed `mcp==2.4.0` SDK v2 `MCPServer` API with local-only default host allowlist from `MCP_ALLOWED_HOSTS`; no Alembic (schema changes are handled as in 2.2)
-- **Open problems:** none for Step 7.
+- **Open problems:** none for Step 8.
 - **Eval failure for walkthrough:** none yet

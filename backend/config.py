@@ -38,6 +38,9 @@ MCP_ALLOWED_HOSTS = [
 OPENING_HOURS_CHECK_ENABLED = os.getenv(
     "OPENING_HOURS_CHECK_ENABLED", "true"
 ).strip().lower() not in {"false", "0", "no"}
+ORDER_STATUS_INTERVAL_SECONDS = max(
+    0.01, float(os.getenv("ORDER_STATUS_INTERVAL_SECONDS", "5"))
+)
 
 
 class JsonFormatter(logging.Formatter):
