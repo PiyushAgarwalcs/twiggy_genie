@@ -212,3 +212,35 @@ class CartResponse(BaseModel):
     eta_is_estimate: bool
     request_limits: dict[str, object]
     version: int
+
+
+class CheckoutPreview(BaseModel):
+    """Returns priced cart lines and the approval flags needed to order."""
+
+    items: list[CartLine]
+    total: Decimal
+    eta_minutes: int
+    eta_is_estimate: bool
+    expires_at: str
+    confirmation_id: str
+    required_flags: list[str]
+
+
+class PlaceOrderRequest(BaseModel):
+    """Validates the single-use confirmation and explicit budget approvals."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    confirmation_id: str = Field(min_length=32, max_length=64)
+    high_value_confirmed: bool = False
+    budget_override_confirmed: bool = False
+
+
+class OrderResponse(BaseModel):
+    """Returns the order identity, status, total, ETA and purchased lines."""
+
+    id: int
+    status: str
+    total: Decimal
+    eta_minutes: int
+    items: list[CartLine]

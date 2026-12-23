@@ -25,6 +25,8 @@ from backend.auth import (
 from backend.cart import add_to_cart, get_cart
 from backend.catalog import get_restaurant_menu
 from backend.catalog import search_restaurants as search_catalog
+from backend.checkout import place_order as place_checkout_order
+from backend.checkout import preview_order as make_order_preview
 from backend.database import get_session
 from backend.models import User
 from backend.schemas import (
@@ -32,10 +34,13 @@ from backend.schemas import (
     ALLOWED_CITIES,
     CartItemRequest,
     CartResponse,
+    CheckoutPreview,
     Diet,
     EvalTokenRequest,
     LoginRequest,
     OptionsResponse,
+    OrderResponse,
+    PlaceOrderRequest,
     ProfileUpdate,
     RestaurantCatalog,
     SignupRequest,
@@ -227,6 +232,41 @@ async def update_cart_item(
     user = await request_user(request, session, "rest")
     try:
         return await add_to_cart(session, user, body)
+    except ValueError as error:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.post("/api/orders/preview", response_model=CheckoutPreview)
+async def preview_checkout(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> CheckoutPreview:
+    """Rechecks a cart and returns its short-lived confirmation preview."""
+    user = await request_user(request, session, "rest")
+    try:
+        return await make_order_preview(session, user)
+    except ValueError as error:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.post("/api/orders", response_model=OrderResponse, status_code=201)
+async def place_checkout(
+    body: PlaceOrderRequest,
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> OrderResponse:
+    """Consumes a confirmation and creates one order after all rechecks."""
+    user = await request_user(request, session, "rest")
+    try:
+        return await place_checkout_order(
+            session,
+            user,
+            body.confirmation_id,
+            body.high_value_confirmed,
+            body.budget_override_confirmed,
+        )
     except ValueError as error:
         await session.rollback()
         raise HTTPException(status_code=409, detail=str(error)) from error
