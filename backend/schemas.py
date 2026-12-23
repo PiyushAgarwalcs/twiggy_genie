@@ -135,3 +135,40 @@ class OptionsResponse(BaseModel):
     diets: list[str]
     allergens: list[str]
     cities: list[str]
+
+
+class CatalogDish(BaseModel):
+    """Returns menu fields and the ordering eligibility decision."""
+
+    id: str
+    restaurant_id: str
+    name: str
+    veg_type: str
+    jain_friendly: bool
+    spice_level: int
+    allergens: list[str]
+    price: Decimal
+    prep_minutes: int
+    rating: float
+    allowed: bool
+    reason: str | None
+    eta_minutes: int
+    eta_is_estimate: bool
+
+
+class RestaurantCatalog(BaseModel):
+    """Returns restaurant information without its free-text description."""
+
+    id: str
+    name: str
+    city: str
+    cuisine: str
+    lat: float
+    lng: float
+    rating: float
+    open_hours: str
+    is_open: bool
+    price_band: int
+    eta_minutes: int
+    eta_is_estimate: bool
+    dishes: list[CatalogDish]

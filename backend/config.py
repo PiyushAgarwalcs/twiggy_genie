@@ -35,6 +35,9 @@ MCP_ALLOWED_HOSTS = [
     ).split(",")
     if host.strip()
 ]
+OPENING_HOURS_CHECK_ENABLED = os.getenv(
+    "OPENING_HOURS_CHECK_ENABLED", "true"
+).strip().lower() not in {"false", "0", "no"}
 
 
 class JsonFormatter(logging.Formatter):

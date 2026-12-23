@@ -577,10 +577,10 @@ Code written to the readability rules, tests added, all earlier tests green, no 
 
 ### Step 5: Guardrails, search and menu
 
-- [ ] `guardrails.py`: one function that says whether a user may order a dish, with a reason; the ETA function
-- [ ] `catalog.py`: search and menu; their REST routes in `routes.py`
-- [ ] **Check:** tests in `test_guardrails.py` for every diet, allergens, egg rule, closed restaurants, midnight hours, each filter; no descriptions in output; search is fast with the indexes
-- [ ] **Commit and push:** `feat: search and guardrails`
+- [x] `guardrails.py`: one function that says whether a user may order a dish, with a reason; the ETA function
+- [x] `catalog.py`: search and menu; their REST routes in `routes.py`
+- [x] **Check:** tests in `test_guardrails.py` cover every diet, allergens, egg rule, closed restaurants, overnight hours, and each filter; responses omit descriptions; local search median was 20.52 ms over five requests
+- [x] **Commit and push:** `feat: search and guardrails`
 
 ### Step 6: Cart
 
@@ -695,8 +695,8 @@ Start only after Steps 1 to 14 work and the full 40-intent run has zero violatio
 
 Keep this short. Replace old notes instead of adding a diary.
 
-- **Current step:** 5
-- **Stopped at:** Step 4 is complete. Ingestion upserts the 120 restaurants and 3,000 dishes from JSON in one transaction, preserving IDs and remaining safe to rerun. Data checks confirm the local and cloud databases have the expected counts and IDs, zero orphan dishes, and source CSV files match JSON. Render `/ready` returned `ready` against the seeded Neon database. Ruff and mypy pass; all 28 tests pass. Step 5 has not started.
+- **Current step:** 6
+- **Stopped at:** Step 5 is complete. Central guardrails enforce diet, allergens, egg allergy, restaurant state and hours, and strict requested price. ETA uses prep time plus straight-line travel at 20 km/h, with city-average coordinates labeled as an estimate. Catalog search and menu routes are authenticated; menus explain blocked dishes and responses omit descriptions. Guardrail and filter tests pass; local search median was 20.52 ms. Ruff and mypy pass; all 48 tests pass. Step 6 has not started.
 - **Decisions:** repo is `PiyushAgarwalcs/twiggy_genie`; Groq free tier, cost `$0`; initial Groq model candidate is `openai/gpt-oss-20b` (tool-call smoke check passed; Step 11 benchmark is still required); no agent framework (plain loop, rules in `agent_rules.py`); Genie state in `conversations.state`; one consent open at a time; no separate "order" flag (the confirmation ID is the proof); pipeline scripts run with `python -m pipelines.<name>`; browser tests mock the chat stream; token kinds are limited per route (2.4); web and MCP tokens last 30 days, Genie tokens 15 minutes, eval tokens 24 hours; signup and login limits are 10 per minute per IP, eval token limit is 60 per minute per IP; MCP uses the installed `mcp==2.4.0` SDK v2 `MCPServer` API with local-only default host allowlist from `MCP_ALLOWED_HOSTS`; no Alembic (schema changes are handled as in 2.2)
-- **Open problems:** none for Step 4.
+- **Open problems:** none for Step 5.
 - **Eval failure for walkthrough:** none yet

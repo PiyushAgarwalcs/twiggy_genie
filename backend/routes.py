@@ -5,10 +5,11 @@ Used by             : backend.main.
 Key rules           : routes validate input and delegate business rules.
 """
 
+from decimal import Decimal
 from secrets import token_hex
 from typing import Annotated, cast
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +22,8 @@ from backend.auth import (
     issue_token,
     verify_password,
 )
+from backend.catalog import get_restaurant_menu
+from backend.catalog import search_restaurants as search_catalog
 from backend.database import get_session
 from backend.models import User
 from backend.schemas import (
@@ -31,6 +34,7 @@ from backend.schemas import (
     LoginRequest,
     OptionsResponse,
     ProfileUpdate,
+    RestaurantCatalog,
     SignupRequest,
     TokenResponse,
     UserResponse,
@@ -150,6 +154,54 @@ async def options() -> OptionsResponse:
         allergens=list(ALLOWED_ALLERGENS),
         cities=list(ALLOWED_CITIES),
     )
+
+
+@router.get("/api/restaurants", response_model=list[RestaurantCatalog])
+async def search_restaurants(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    text: str | None = None,
+    cuisine: str | None = None,
+    price_band: Annotated[int | None, Query(ge=1, le=4)] = None,
+    max_price: Annotated[Decimal | None, Query(ge=0)] = None,
+    min_rating: Annotated[float | None, Query(ge=0, le=5)] = None,
+    max_eta: Annotated[int | None, Query(ge=0)] = None,
+    diet: Diet | None = None,
+    excluded_allergens: Annotated[list[str] | None, Query()] = None,
+    min_spice: Annotated[int | None, Query(ge=0, le=5)] = None,
+) -> list[RestaurantCatalog]:
+    """Searches the signed-in user's city for eligible restaurants and dishes."""
+    user = await request_user(request, session, "rest")
+    try:
+        return await search_catalog(
+            session,
+            user,
+            text=text,
+            cuisine=cuisine,
+            price_band=price_band,
+            max_price=max_price,
+            min_rating=min_rating,
+            max_eta=max_eta,
+            diet=diet,
+            excluded_allergens=excluded_allergens,
+            min_spice=min_spice,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@router.get("/api/restaurants/{restaurant_id}/menu", response_model=RestaurantCatalog)
+async def get_menu(
+    restaurant_id: str,
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> RestaurantCatalog:
+    """Returns a restaurant menu with blocked dishes marked and explained."""
+    user = await request_user(request, session, "rest")
+    menu = await get_restaurant_menu(session, user, restaurant_id)
+    if menu is None:
+        raise HTTPException(status_code=404, detail="Restaurant not found")
+    return menu
 
 
 @router.post("/api/eval/token", response_model=TokenResponse, status_code=201)
