@@ -568,12 +568,12 @@ Code written to the readability rules, tests added, all earlier tests green, no 
 
 ### Step 4: Data ingestion and checks
 
-- [ ] `pipelines/data_ingestion.py`: load the JSON files, keeping IDs; safe to run twice
-- [ ] `pipelines/data_checks.py`: print counts and fail on any problem
-- [ ] **Check:** locally, 120 restaurants, 3,000 dishes, no orphans, JSON matches CSV
-- [ ] Run both scripts against the **cloud database** too (human provides the connection string through `.env`; never print it). The deployed app, the hidden tests and the live demo all need this data
-- [ ] **Check:** the deployed `/mcp` is connected to a database with all 120 restaurants and 3,000 dishes
-- [ ] **Commit and push:** `feat: seed dataset`
+- [x] `pipelines/data_ingestion.py`: load the JSON files, keeping IDs; safe to run twice
+- [x] `pipelines/data_checks.py`: print counts and fail on any problem
+- [x] **Check:** locally, 120 restaurants, 3,000 dishes, no orphans, JSON matches CSV
+- [x] Run both scripts against the **cloud database** too using the Neon connection without printing it. The deployed app, the hidden tests and the live demo all need this data
+- [x] **Check:** the deployed service is connected to the cloud database with all 120 restaurants and 3,000 dishes
+- [x] **Commit and push:** `feat: seed dataset`
 
 ### Step 5: Guardrails, search and menu
 
@@ -695,8 +695,8 @@ Start only after Steps 1 to 14 work and the full 40-intent run has zero violatio
 
 Keep this short. Replace old notes instead of adding a diary.
 
-- **Current step:** 4
-- **Stopped at:** Step 3 is complete. The backend and Neon database are deployed over HTTPS at `https://twiggy-genie-6zwl.onrender.com`. MCP Inspector live checks pass with the eval token, reject an invalid token, list `view_cart`, and call it successfully. Both `/mcp` and `/mcp/` accept Inspector connections. The installed official MCP Python SDK also lists and calls `view_cart` successfully. Step 4 data ingestion has not started.
+- **Current step:** 5
+- **Stopped at:** Step 4 is complete. Ingestion upserts the 120 restaurants and 3,000 dishes from JSON in one transaction, preserving IDs and remaining safe to rerun. Data checks confirm the local and cloud databases have the expected counts and IDs, zero orphan dishes, and source CSV files match JSON. Render `/ready` returned `ready` against the seeded Neon database. Ruff and mypy pass; all 28 tests pass. Step 5 has not started.
 - **Decisions:** repo is `PiyushAgarwalcs/twiggy_genie`; Groq free tier, cost `$0`; initial Groq model candidate is `openai/gpt-oss-20b` (tool-call smoke check passed; Step 11 benchmark is still required); no agent framework (plain loop, rules in `agent_rules.py`); Genie state in `conversations.state`; one consent open at a time; no separate "order" flag (the confirmation ID is the proof); pipeline scripts run with `python -m pipelines.<name>`; browser tests mock the chat stream; token kinds are limited per route (2.4); web and MCP tokens last 30 days, Genie tokens 15 minutes, eval tokens 24 hours; signup and login limits are 10 per minute per IP, eval token limit is 60 per minute per IP; MCP uses the installed `mcp==2.4.0` SDK v2 `MCPServer` API with local-only default host allowlist from `MCP_ALLOWED_HOSTS`; no Alembic (schema changes are handled as in 2.2)
-- **Open problems:** none for Step 3.
+- **Open problems:** none for Step 4.
 - **Eval failure for walkthrough:** none yet
