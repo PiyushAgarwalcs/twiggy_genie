@@ -15,24 +15,30 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [tab, setTab] = useState<"chat" | "cart">("chat");
-  const refreshCart = useCallback(() => {
-    getCart()
-      .then(setCart)
-      .catch((loadError: unknown) =>
-        setError(
-          loadError instanceof Error
-            ? loadError.message
-            : "Couldn't load your cart.",
-        ),
-      )
-      .finally(() => setLoading(false));
+  const refreshCart = useCallback(async () => {
+    try {
+      const refreshed = await getCart();
+      setCart((current) =>
+        current && current.version > refreshed.version ? current : refreshed,
+      );
+      setError("");
+    } catch (loadError: unknown) {
+      setError(
+        loadError instanceof Error
+          ? loadError.message
+          : "Couldn't load your cart.",
+      );
+    } finally {
+      setLoading(false);
+    }
   }, []);
   useEffect(() => {
     if (!getToken()) {
       router.replace("/login");
       return;
     }
-    refreshCart();
+    const timer = window.setTimeout(() => void refreshCart(), 0);
+    return () => window.clearTimeout(timer);
   }, [refreshCart, router]);
   function logout() {
     clearToken();

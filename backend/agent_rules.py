@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 
 TOOL_CALL_LIMIT = 8
+RECENT_RESULT_LIFETIME = 24 * 60 * 60
 PLAIN_AFFIRMATIONS = frozenset(
     {
         "yes",
@@ -199,7 +200,18 @@ def tool_gate(
         allowed: set[str] = set()
         recent = state.get("recent_results", [])
         cart = state.get("cart_snapshot", {})
-        if isinstance(recent, list):
+        recent_at = state.get("recent_results_at")
+        recent_is_valid = False
+        if isinstance(recent_at, str):
+            try:
+                timestamp = datetime.fromisoformat(recent_at.replace("Z", "+00:00"))
+                if timestamp.tzinfo is None:
+                    timestamp = timestamp.replace(tzinfo=UTC)
+                age_seconds = (datetime.now(UTC) - timestamp).total_seconds()
+                recent_is_valid = 0 <= age_seconds <= RECENT_RESULT_LIFETIME
+            except ValueError:
+                recent_is_valid = False
+        if recent_is_valid and isinstance(recent, list):
             allowed.update(
                 str(item["id"]) for item in recent if isinstance(item, dict) and "id" in item
             )

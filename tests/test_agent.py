@@ -6,6 +6,7 @@ Key rules           : ungrounded dishes and placing orders are refused before MC
 """
 
 import asyncio
+import json
 import os
 import socket
 import subprocess
@@ -14,21 +15,29 @@ import time
 from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
+from uuid import uuid4
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 from groq import RateLimitError
 from mcp import ClientSession
+from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from backend import agent
 from backend.agent import (
+    _authoritative_answer,
     _cities_in_message,
     _groq_tools,
     _normalize_tool_arguments,
+    _requested_max_price,
     _system_prompt,
     _text_tool_request,
     _update_state,
@@ -42,6 +51,12 @@ from backend.agent_rules import (
     start_replace_consent,
     tool_gate,
 )
+from backend.cart import add_to_cart
+from backend.catalog import search_restaurants
+from backend.config import DATABASE_URL
+from backend.database import SessionFactory
+from backend.models import CartItem, Dish, Restaurant, User
+from backend.schemas import CartItemRequest
 
 
 def install_fake_mcp(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -70,7 +85,10 @@ def install_fake_mcp(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_tool_gate_requires_a_seen_dish_and_blocks_orders() -> None:
     """Allows only a dish returned by search or already present in the cart."""
-    state: dict[str, object] = {"recent_results": [{"id": "d-1"}]}
+    state: dict[str, object] = {
+        "recent_results": [{"id": "d-1"}],
+        "recent_results_at": datetime.now(UTC).isoformat(),
+    }
     allowed, _ = tool_gate("add_to_cart", {"dish_id": "d-1"}, state, 0)
     assert allowed
     allowed, result = tool_gate("add_to_cart", {"dish_id": "invented"}, state, 0)
@@ -182,12 +200,278 @@ def test_explicit_cities_are_extracted_from_the_user_message(
     assert _cities_in_message(message) == cities
 
 
+@pytest.mark.parametrize(
+    ("message", "limit"),
+    [("any dish under 100", Decimal("100")), ("below ₹250", Decimal("250")), ("how much", None)],
+)
+def test_price_limit_is_extracted_from_current_message(
+    message: str, limit: Decimal | None
+) -> None:
+    """Carries explicit budget wording into the catalog filter."""
+    assert _requested_max_price(message) == limit
+
+
+def test_commerce_answer_uses_only_server_cart_numbers() -> None:
+    """Formats successful cart state without generating fees or recomputing totals."""
+    answer = _authoritative_answer(
+        [
+            {
+                "name": "add_to_cart",
+                "arguments": {"dish_id": "D1", "mode": "set"},
+                "result": {
+                    "items": [
+                        {
+                            "name": "Millet Khichdi (Regular)",
+                            "quantity": 1,
+                            "line_total": "338.00",
+                        }
+                    ],
+                    "total": "338.00",
+                },
+            }
+        ]
+    )
+    assert answer is not None
+    assert "₹338.00" in answer
+    assert "delivery" not in answer.lower()
+    assert "GST" not in answer
+
+
+def test_expired_search_results_cannot_authorize_cart_add() -> None:
+    """Requires a menu/search result from the previous 24 hours or an existing cart line."""
+    state: dict[str, object] = {
+        "recent_results": [{"id": "stale-dish"}],
+        "recent_results_at": (datetime.now(UTC) - timedelta(days=2)).isoformat(),
+    }
+    allowed, result = tool_gate("add_to_cart", {"dish_id": "stale-dish"}, state, 0)
+    assert not allowed
+    assert result["code"] == "dish_not_seen"
+
+
+def test_chat_search_add_sse_matches_cart_api_without_preview_claim(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Runs search → add over chat, then compares the committed SSE cart to GET /api/cart."""
+    suffix = uuid4().hex[:6].upper()
+    restaurant_id = f"Z{suffix}"
+    dish_id = f"Y{suffix}"
+    token = client.post(
+        "/api/eval/token",
+        json={"city": "Chennai", "diet": "veg", "allergens": [], "budget": None},
+    ).json()["token"]
+    user_id = client.get(
+        "/api/users/me", headers={"Authorization": f"Bearer {token}"}
+    ).json()["id"]
+
+    async def insert_catalog() -> None:
+        engine = create_async_engine(DATABASE_URL, poolclass=NullPool)
+        try:
+            async with AsyncSession(engine) as session:
+                session.add(
+                    Restaurant(
+                        id=restaurant_id,
+                        name="Smoke Test Tiffin",
+                        city="Chennai",
+                        cuisine="South Indian",
+                        description="test fixture",
+                        lat=13.08,
+                        lng=80.27,
+                        rating=4.5,
+                        open_hours="00:00-23:59",
+                        is_open=True,
+                        price_band=1,
+                    )
+                )
+                await session.flush()
+                session.add(
+                    Dish(
+                        id=dish_id,
+                        restaurant_id=restaurant_id,
+                        name="Smoke Test Idli",
+                        veg_type="veg",
+                        jain_friendly=True,
+                        spice_level=0,
+                        allergens=[],
+                        price=Decimal("85.00"),
+                        prep_minutes=10,
+                        rating=4.5,
+                    )
+                )
+                await session.commit()
+        finally:
+            await engine.dispose()
+
+    asyncio.run(insert_catalog())
+    selected: dict[str, str] = {}
+
+    class FakeSession:
+        async def __aenter__(self) -> "FakeSession":
+            return self
+
+        async def __aexit__(self, *_: object) -> None:
+            return None
+
+        async def initialize(self) -> None:
+            return None
+
+        async def list_tools(self) -> SimpleNamespace:
+            return SimpleNamespace(tools=[])
+
+        async def call_tool(self, name: str, arguments: dict[str, object]) -> SimpleNamespace:
+            async with SessionFactory() as session:
+                user = await session.get(User, user_id)
+                assert user is not None
+                if name == "search_restaurants":
+                    results = await search_restaurants(
+                        session,
+                        user,
+                        city=str(arguments.get("city", "Chennai")),
+                        text=(
+                            str(arguments["text"])
+                            if arguments.get("text") is not None
+                            else None
+                        ),
+                        max_price=(
+                            Decimal(str(arguments["max_price"]))
+                            if arguments.get("max_price") is not None
+                            else None
+                        ),
+                    )
+                    selected["dish_id"] = results[0].dishes[0].id
+                    return SimpleNamespace(
+                        structured_content=[item.model_dump(mode="json") for item in results],
+                        is_error=False,
+                        content=[],
+                    )
+                assert name == "add_to_cart"
+                cart = await add_to_cart(
+                    session,
+                    user,
+                    CartItemRequest(dish_id=str(arguments["dish_id"])),
+                )
+                return SimpleNamespace(
+                    structured_content=cart.model_dump(mode="json"),
+                    is_error=False,
+                    content=[],
+                )
+
+    @asynccontextmanager
+    async def fake_stream(_: str, **__: object) -> AsyncIterator[tuple[object, object]]:
+        yield object(), object()
+
+    class FakeCall:
+        id = "smoke-add-call"
+        function = SimpleNamespace(name="add_to_cart")
+
+        def __init__(self, selected_id: str) -> None:
+            self.function = SimpleNamespace(
+                name="add_to_cart",
+                arguments=json.dumps({"dish_id": selected_id, "quantity": 1}),
+            )
+
+        def model_dump(self) -> dict[str, object]:
+            return {
+                "id": self.id,
+                "type": "function",
+                "function": {
+                    "name": self.function.name,
+                    "arguments": self.function.arguments,
+                },
+            }
+
+    class FakeCompletions:
+        async def create(self, **kwargs: object) -> SimpleNamespace:
+            messages = cast(list[dict[str, object]], kwargs["messages"])
+            current = str(messages[-1].get("content", ""))
+            if current.casefold() == "add this in cart":
+                calls = [FakeCall(selected["dish_id"])]
+                content = None
+            else:
+                calls = []
+                content = "Added it. Total ₹999 plus ₹45 delivery and GST."
+            return SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        message=SimpleNamespace(content=content, tool_calls=calls)
+                    )
+                ],
+                usage=None,
+            )
+
+    monkeypatch.setattr(agent, "streamable_http_client", fake_stream)
+    monkeypatch.setattr(agent, "ClientSession", lambda *_: FakeSession())
+    monkeypatch.setattr(
+        agent,
+        "AsyncGroq",
+        lambda **_: SimpleNamespace(
+            chat=SimpleNamespace(completions=FakeCompletions())
+        ),
+    )
+    headers = {"Authorization": f"Bearer {token}"}
+    try:
+        search_response = client.post(
+            "/api/chat",
+            json={"message": "find any dish under 100"},
+            headers=headers,
+        )
+        assert search_response.status_code == 200
+        assert '"max_price": "100"' in search_response.text
+        search_message = next(
+            json.loads(block.split("data: ", 1)[1])["text"]
+            for block in search_response.text.split("\n\n")
+            if block.startswith("event: message\n")
+        )
+        assert "Smoke Test Idli" in search_message
+        assert "₹85.00" in search_message
+
+        add_response = client.post(
+            "/api/chat", json={"message": "add this in cart"}, headers=headers
+        )
+        assert add_response.status_code == 200
+        blocks = add_response.text.split("\n\n")
+        cart_events = [
+            json.loads(block.split("data: ", 1)[1])
+            for block in blocks
+            if block.startswith("event: cart\n")
+        ]
+        assert len(cart_events) == 1
+        stored_cart = client.get("/api/cart", headers=headers)
+        assert stored_cart.status_code == 200
+        assert cart_events[0] == stored_cart.json()
+        assert stored_cart.json()["items"][0]["dish_id"] == dish_id
+        assert stored_cart.json()["total"] == "85.00"
+        add_message = next(
+            json.loads(block.split("data: ", 1)[1])["text"]
+            for block in blocks
+            if block.startswith("event: message\n")
+        )
+        assert "₹999" not in add_message
+        assert "GST" not in add_message
+        assert "event: preview" not in add_response.text
+    finally:
+        async def remove_catalog() -> None:
+            engine = create_async_engine(DATABASE_URL, poolclass=NullPool)
+            try:
+                async with AsyncSession(engine) as session:
+                    await session.execute(delete(CartItem).where(CartItem.dish_id == dish_id))
+                    await session.execute(delete(Dish).where(Dish.id == dish_id))
+                    await session.execute(
+                        delete(Restaurant).where(Restaurant.id == restaurant_id)
+                    )
+                    await session.commit()
+            finally:
+                await engine.dispose()
+
+        asyncio.run(remove_catalog())
+
+
 def test_system_prompt_includes_saved_cart_and_recent_dish_ids() -> None:
     """Gives multi-turn edit requests the current cart and grounded dish results."""
     user = SimpleNamespace(city="Pune", diet="veg", allergens=[], budget=None, address=None)
     state: dict[str, object] = {
         "cart_snapshot": {"items": [{"dish_id": "D1", "name": "Paneer Biryani", "quantity": 1}]},
         "recent_results": [{"id": "D1", "name": "Paneer Biryani", "restaurant_id": "R1"}],
+        "recent_results_at": datetime.now(UTC).isoformat(),
     }
     prompt = _system_prompt(cast(agent.User, user), state)
     assert '"dish_id": "D1"' in prompt
@@ -250,6 +534,7 @@ def test_followup_cart_edits_require_a_dish_from_saved_state(
     state: dict[str, object] = {
         "cart_snapshot": {"items": [{"dish_id": "cart-dish", "name": "Dosa"}]},
         "recent_results": [{"id": "cheaper-dish", "name": "Idli"}],
+        "recent_results_at": datetime.now(UTC).isoformat(),
     }
     allowed, _ = tool_gate(
         "add_to_cart",
@@ -346,6 +631,7 @@ def test_replace_cart_consent_is_consumed_after_its_exact_switch() -> None:
 
     state: dict[str, object] = {
         "recent_results": [{"id": "dish-a"}],
+        "recent_results_at": datetime.now(UTC).isoformat(),
         "pending_consent": start_replace_consent("dish-a", 2),
     }
     result = asyncio.run(

@@ -9,7 +9,7 @@ import {
   getLatestConversation,
 } from "@/lib/api";
 
-type Props = { onCartChange: () => void };
+type Props = { onCartChange: () => Promise<void> };
 
 export function ChatPanel({ onCartChange }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -35,6 +35,7 @@ export function ChatPanel({ onCartChange }: Props) {
     setBusy(true);
     let assistant = "";
     let trace: ChatMessage["tool_trace"] = [];
+    let cartChanged = false;
     try {
       await streamChat(text, (type, data) => {
         if (type === "message") {
@@ -49,7 +50,7 @@ export function ChatPanel({ onCartChange }: Props) {
         } else if (type === "preview") {
           setPreview(data as unknown as ChatPreview);
         } else if (type === "cart") {
-          onCartChange();
+          cartChanged = true;
         } else if (type === "error") {
           throw new Error(
             String(data.message ?? "Genie couldn't finish that request."),
@@ -65,7 +66,7 @@ export function ChatPanel({ onCartChange }: Props) {
       setMessages((rows) => [...rows, { role: "assistant", content: message }]);
     } finally {
       setBusy(false);
-      onCartChange();
+      if (cartChanged) await onCartChange();
     }
   }
 
