@@ -5,6 +5,9 @@ Used by             : backend.main.
 Key rules           : routes validate input and delegate business rules.
 """
 
+import asyncio
+import json
+from collections.abc import AsyncIterator
 from decimal import Decimal
 from secrets import token_hex
 from typing import Annotated, cast
@@ -29,7 +32,7 @@ from backend.catalog import get_restaurant_menu
 from backend.catalog import search_restaurants as search_catalog
 from backend.checkout import place_order as place_checkout_order
 from backend.checkout import preview_order as make_order_preview
-from backend.database import get_session
+from backend.database import SessionFactory, get_session
 from backend.models import Conversation, Message, User
 from backend.orders import cancel_order as cancel_user_order
 from backend.orders import get_order as get_user_order
@@ -330,6 +333,43 @@ async def read_orders(
     """Lists the authenticated user's recent orders."""
     user = await request_user(request, session, "rest")
     return await list_user_orders(session, user)
+
+
+@router.get("/api/orders/events")
+async def order_events(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> StreamingResponse:
+    """Streams authenticated order status changes without holding a DB session."""
+    user = await request_user(request, session, "rest")
+    user_id = user.id
+    await session.close()
+
+    async def events() -> AsyncIterator[str]:
+        last: dict[int, str] = {}
+        while not await request.is_disconnected():
+            async with SessionFactory() as poll_session:
+                poll_user = await poll_session.get(User, user_id)
+                orders = await list_user_orders(poll_session, poll_user) if poll_user else []
+            for order in reversed(orders):
+                if last.get(order.id) != order.status:
+                    last[order.id] = order.status
+                    detail = (
+                        await get_user_order(poll_session, poll_user, order.id)
+                        if poll_user
+                        else None
+                    )
+                    if detail is not None:
+                        payload = json.dumps(detail.model_dump(mode="json"))
+                        yield f"event: order_status\ndata: {payload}\n\n"
+            yield ": keep-alive\n\n"
+            await asyncio.sleep(0.2)
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.get("/api/orders/{order_id}", response_model=OrderDetail)

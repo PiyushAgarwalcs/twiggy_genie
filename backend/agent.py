@@ -543,6 +543,10 @@ async def chat_events(user: User, message: str) -> AsyncIterator[str]:
                                     ],
                                 }
                             _update_state(state, tool_name, result)
+                            if tool_name in {"add_to_cart", "view_cart"} and allowed:
+                                cart_data = _unwrap_result(result)
+                                if isinstance(cart_data, dict):
+                                    yield event("cart", cart_data)
                             if (
                                 tool_name == "add_to_cart"
                                 and "confirm replacing it to switch" in _tool_error_text(result)

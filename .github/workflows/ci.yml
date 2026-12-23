@@ -46,3 +46,49 @@ jobs:
       - run: npm run lint
       - run: npx prettier --check .
       - run: npm run build
+  browser:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: twiggy_genie
+          POSTGRES_PASSWORD: local_development_only
+          POSTGRES_DB: twiggy_genie
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U twiggy_genie -d twiggy_genie"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      DATABASE_URL: postgresql+asyncpg://twiggy_genie:local_development_only@127.0.0.1:5432/twiggy_genie
+      GROQ_API_KEY: ci-placeholder
+      TOKEN_SECRET: ci-placeholder
+      FRONTEND_URL: http://127.0.0.1:3000
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:8000
+      MCP_URL: http://127.0.0.1:8000/mcp
+      OPENING_HOURS_CHECK_ENABLED: "false"
+      ORDER_STATUS_INTERVAL_SECONDS: "0.5"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+      - run: pip install -r requirements.txt
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m pipelines.data_ingestion
+      - run: python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 > /tmp/backend.log 2>&1 &
+      - run: npm install
+        working-directory: frontend
+      - run: npm run dev -- --hostname 127.0.0.1 --port 3000 > /tmp/frontend.log 2>&1 &
+        working-directory: frontend
+      - run: |
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8000/health >/dev/null && curl --fail --silent http://127.0.0.1:3000/login >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          RUN_BROWSER_TESTS=1 FRONTEND_TEST_URL=http://127.0.0.1:3000 python -m pytest tests/test_browser.py -q

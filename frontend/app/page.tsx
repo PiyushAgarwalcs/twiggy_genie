@@ -1,29 +1,97 @@
+"use client";
+
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+
+import { CartPanel } from "@/components/CartPanel";
+import { ChatPanel } from "@/components/ChatPanel";
+import { OrderTracker } from "@/components/OrderTracker";
+import { CartData, clearToken, getCart, getToken } from "@/lib/api";
 
 export default function Home() {
+  const router = useRouter();
+  const [cart, setCart] = useState<CartData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [tab, setTab] = useState<"chat" | "cart">("chat");
+  const refreshCart = useCallback(() => {
+    getCart()
+      .then(setCart)
+      .catch((loadError: unknown) =>
+        setError(
+          loadError instanceof Error
+            ? loadError.message
+            : "Couldn't load your cart.",
+        ),
+      )
+      .finally(() => setLoading(false));
+  }, []);
+  useEffect(() => {
+    if (!getToken()) {
+      router.replace("/login");
+      return;
+    }
+    refreshCart();
+  }, [refreshCart, router]);
+  function logout() {
+    clearToken();
+    router.replace("/login");
+  }
+  if (!getToken())
+    return (
+      <main className="chat-app-shell">
+        <p className="loading-state">Opening your chat…</p>
+      </main>
+    );
   return (
-    <main className="home-shell">
-      <header className="page-header">
+    <main className="chat-app-shell">
+      <header className="app-header">
         <Link className="brand-link" href="/">
           Twiggy Genie
         </Link>
-        <nav aria-label="Account navigation" className="header-actions">
+        <nav className="header-actions" aria-label="Account navigation">
           <Link className="text-link" href="/profile">
             Profile
           </Link>
-          <Link className="primary-button small-button" href="/login">
-            Log in / Sign up
-          </Link>
+          <button className="text-button" onClick={logout} type="button">
+            Log out
+          </button>
         </nav>
       </header>
-      <section className="welcome-card">
-        <p className="eyebrow">A little help with your next meal</p>
-        <h1>Twiggy Genie</h1>
-        <p className="muted-copy">Your food ordering assistant.</p>
-        <Link className="primary-button" href="/login">
-          Get started
-        </Link>
-      </section>
+      <div className="mobile-tabs" role="tablist" aria-label="Chat and cart">
+        <button
+          aria-selected={tab === "chat"}
+          className={tab === "chat" ? "active" : ""}
+          onClick={() => setTab("chat")}
+          role="tab"
+          type="button"
+        >
+          Chat
+        </button>
+        <button
+          aria-selected={tab === "cart"}
+          className={tab === "cart" ? "active" : ""}
+          onClick={() => setTab("cart")}
+          role="tab"
+          type="button"
+        >
+          Cart{cart?.items.length ? ` (${cart.items.length})` : ""}
+        </button>
+      </div>
+      <div className="app-columns">
+        <div
+          className={`chat-column ${tab === "chat" ? "tab-visible" : "tab-hidden"}`}
+        >
+          <ChatPanel onCartChange={refreshCart} />
+        </div>
+        <aside
+          className={`order-column ${tab === "cart" ? "tab-visible" : "tab-hidden"}`}
+        >
+          <CartPanel cart={cart} error={error} loading={loading} />
+          <OrderTracker />
+        </aside>
+      </div>
     </main>
   );
 }

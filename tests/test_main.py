@@ -52,3 +52,9 @@ def test_cors_allows_only_the_configured_frontend(client: TestClient) -> None:
         },
     )
     assert blocked.headers.get("access-control-allow-origin") is None
+
+
+def test_order_events_require_authentication(client: TestClient) -> None:
+    """Requires an authenticated user before opening the status stream."""
+    response = client.get("/api/orders/events")
+    assert response.status_code == 401

@@ -658,12 +658,12 @@ Layout:
 - **Chat panel:** message bubbles; the tool trace is a collapsed line under each assistant message ("Used search_restaurants") that opens to show the inputs and a short result; a preview card (items, total, ETA, expiry) with a quick-reply button "Yes, place order" that sends the plain message `yes`; a typing indicator while streaming; errors shown as a normal assistant message. On page load it restores the conversation from `GET /api/conversations/latest`.
 - **Cart panel:** items, quantity, line prices, total, restaurant, limits in force; loaded from `GET /api/cart` on page load and updated from `cart` events.
 - **Order tracker:** the five statuses as a progress line with the current one highlighted and the ETA; loaded from `GET /api/orders` on page load and updated by `GET /api/orders/events` (read with `fetch`, no tokens in the trace).
-- [ ] `ChatPanel.tsx`, `CartPanel.tsx`, `OrderTracker.tsx`, event types in `lib/api.ts`
-- [ ] `GET /api/orders/events` with auth, sending `order_status` events
-- [ ] **Browser tests** (`test_browser.py`): the backend and frontend are real; the `/api/chat` response is replaced in the browser by a prepared event stream (so no model is needed). The test puts items in the cart and places an order through the REST routes, then checks the cart panel, the preview card, the "Yes" button sending `yes`, the tracker moving through the statuses (fast simulator), a page reload restoring chat, cart and tracker, and model output containing HTML shown as text. Run at desktop and mobile widths
-- [ ] Add the browser job to `.github/workflows/ci.yml`
+- [x] `ChatPanel.tsx`, `CartPanel.tsx`, `OrderTracker.tsx`, event types in `lib/api.ts`
+- [x] `GET /api/orders/events` with auth, sending `order_status` events with ETA
+- [x] **Browser tests** (`test_browser.py`): the backend and frontend are real; `/api/chat` is replaced with a prepared event stream. The test puts an item in the cart and places an order through REST, checks the cart, preview, `yes` quick reply, all five tracker statuses, reload persistence, and HTML shown as text at desktop and mobile widths.
+- [x] Add the browser job to `.github/workflows/ci.yml`
 - [ ] **Check (human):** one manual run on the deployed site with the real model, from sign-up to a placed order
-- [ ] **Commit and push:** `feat: genie web app`
+- [x] **Commit and push:** `feat: genie web app`
 
 ### Step 15: Extras (only if time allows, one commit each)
 
@@ -696,9 +696,9 @@ Start only after Steps 1 to 14 work and the full 40-intent run has zero violatio
 
 Keep this short. Replace old notes instead of adding a diary.
 
-- **Current step:** 13
-- **Stopped at:** Step 13 implementation and checks are complete. Login/signup and profile screens use the typed API client, support profile edits and one-time MCP token creation, and the browser test covers signup, saving/reloading a profile, token creation, and logout against a real backend. Chromium browser test passed; frontend lint, TypeScript, build, and formatting checks passed. Backend Ruff and mypy passed; 115 tests passed and one browser test is skipped unless enabled. Step 12's Groq tool discovery fix brought the 40-intent run to 40/40 intents and 75/75 checks on `openai/gpt-oss-20b`.
+- **Current step:** 14
+- **Stopped at:** Step 14 implementation and checks are complete. The responsive chat, cart and tracker are connected to the authenticated REST/SSE APIs; the chat streams tool traces and previews, and order updates include ETA. Desktop and mobile Chromium scenarios pass through all five order statuses and reload restoration (3 passed). Frontend lint, TypeScript, build and formatting pass; backend Ruff and mypy pass; 116 backend tests pass with opening-hours checks disabled for time-independent fixtures. The remaining Step 14 check is one manual run on the deployed site with the real model.
 - **Decisions:** repo is `PiyushAgarwalcs/twiggy_genie`; Groq free tier, cost `$0`; Step 11 benchmark selected `qwen/qwen3.8-27b` (7/10; 1,909 input and 536 output tokens), while the Step 12 40-intent run reported `openai/gpt-oss-20b`; no agent framework (plain loop, rules in `agent_rules.py`); Genie state in `conversations.state`; one consent open at a time; no separate "order" flag (the confirmation ID is the proof); pipeline scripts run with `python -m pipelines.<name>`; browser tests mock the chat stream; token kinds are limited per route (2.4); web and MCP tokens last 30 days, Genie tokens 15 minutes, eval tokens 24 hours; signup and login limits are 10 per minute per IP, eval token limit is 60 per minute per IP; MCP uses the installed `mcp==2.4.0` SDK v2 `MCPServer` API with local-only default host allowlist from `MCP_ALLOWED_HOSTS`; no Alembic (schema changes are handled as in 2.2)
-- **Open problems:** none for Step 13; proceed to Step 14.
+- **Open problems:** run the Step 14 manual check on the deployed site with the real model.
 - **Eval failure for walkthrough:** `_groq_tools` read `inputSchema` instead of the SDK's `input_schema`, so Genie sent no tools and the initial run passed 7/40. After fixing tool discovery and adding a regression test, all 40 intents passed (75/75 checks). Intent 5 had no matching Paneer Biryani, so Genie asked about a safe alternative instead of previewing an order over ₹2,000.
 
