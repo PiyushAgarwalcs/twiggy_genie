@@ -584,8 +584,8 @@ Code written to the readability rules, tests added, all earlier tests green, no 
 
 ### Step 6: Cart
 
-- [ ] `cart.py`: set, increment, remove, replace cart, request limits, version; `GET /api/cart` and `PUT /api/cart/items`
-- [ ] **Check:** `test_cart.py` covers request allergens and diet surviving later calls and a cart replace, quantity limits, restaurant switch, blocked dish, another user's cart
+  - [x] `cart.py`: set, increment, remove, replace cart, request limits, version; `GET /api/cart` and `PUT /api/cart/items`
+  - [x] **Check:** `test_cart.py` covers request allergens and diet surviving later calls and a cart replace, quantity limits, restaurant switch, blocked dish, another user's cart
 - [ ] **Commit and push:** `feat: cart`
 
 ### Step 7: Checkout
@@ -696,7 +696,7 @@ Start only after Steps 1 to 14 work and the full 40-intent run has zero violatio
 Keep this short. Replace old notes instead of adding a diary.
 
 - **Current step:** 6
-- **Stopped at:** Step 5 is complete. Central guardrails enforce diet, allergens, egg allergy, restaurant state and hours, and strict requested price. ETA uses prep time plus straight-line travel at 20 km/h, with city-average coordinates labeled as an estimate. Catalog search and menu routes are authenticated; menus explain blocked dishes and responses omit descriptions. Guardrail and filter tests pass; local search median was 20.52 ms. Ruff and mypy pass; all 48 tests pass. Step 6 has not started.
+- **Stopped at:** Step 6 is complete. Authenticated cart routes support set, increment, remove, and explicit restaurant replacement. Diet and allergen restrictions accumulate and survive cart replacement; total and ETA limits persist until changed. Every proposed cart is rechecked against profile and restaurant rules; each dish quantity is capped at 20. Ruff and mypy pass; all 53 tests pass.
 - **Decisions:** repo is `PiyushAgarwalcs/twiggy_genie`; Groq free tier, cost `$0`; initial Groq model candidate is `openai/gpt-oss-20b` (tool-call smoke check passed; Step 11 benchmark is still required); no agent framework (plain loop, rules in `agent_rules.py`); Genie state in `conversations.state`; one consent open at a time; no separate "order" flag (the confirmation ID is the proof); pipeline scripts run with `python -m pipelines.<name>`; browser tests mock the chat stream; token kinds are limited per route (2.4); web and MCP tokens last 30 days, Genie tokens 15 minutes, eval tokens 24 hours; signup and login limits are 10 per minute per IP, eval token limit is 60 per minute per IP; MCP uses the installed `mcp==2.4.0` SDK v2 `MCPServer` API with local-only default host allowlist from `MCP_ALLOWED_HOSTS`; no Alembic (schema changes are handled as in 2.2)
-- **Open problems:** none for Step 5.
+- **Open problems:** none for Step 6.
 - **Eval failure for walkthrough:** none yet

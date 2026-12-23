@@ -22,6 +22,7 @@ from backend.auth import (
     issue_token,
     verify_password,
 )
+from backend.cart import add_to_cart, get_cart
 from backend.catalog import get_restaurant_menu
 from backend.catalog import search_restaurants as search_catalog
 from backend.database import get_session
@@ -29,6 +30,8 @@ from backend.models import User
 from backend.schemas import (
     ALLOWED_ALLERGENS,
     ALLOWED_CITIES,
+    CartItemRequest,
+    CartResponse,
     Diet,
     EvalTokenRequest,
     LoginRequest,
@@ -202,6 +205,31 @@ async def get_menu(
     if menu is None:
         raise HTTPException(status_code=404, detail="Restaurant not found")
     return menu
+
+
+@router.get("/api/cart", response_model=CartResponse)
+async def read_cart(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> CartResponse:
+    """Returns the authenticated user's open cart."""
+    user = await request_user(request, session, "rest")
+    return await get_cart(session, user)
+
+
+@router.put("/api/cart/items", response_model=CartResponse)
+async def update_cart_item(
+    body: CartItemRequest,
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> CartResponse:
+    """Sets, increments, or removes a dish while enforcing saved limits."""
+    user = await request_user(request, session, "rest")
+    try:
+        return await add_to_cart(session, user, body)
+    except ValueError as error:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
 
 @router.post("/api/eval/token", response_model=TokenResponse, status_code=201)

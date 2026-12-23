@@ -19,6 +19,7 @@ DIET_TYPES: dict[str, set[str]] = {
     "nonveg": {"veg", "egg", "nonveg"},
     "jain": {"veg"},
 }
+DIET_RANK = {"veg": 0, "eggetarian": 1, "nonveg": 2}
 IST = timezone(timedelta(hours=5, minutes=30), name="IST")
 EARTH_RADIUS_KM = 6371.0088
 TRAVEL_SPEED_KM_PER_HOUR = 20
@@ -37,6 +38,17 @@ def normalize_allergens(allergens: list[str]) -> set[str]:
             raise ValueError(f"Unknown allergen: {allergen}")
         normalized.add(value)
     return normalized
+
+
+def stricter_diet(first: Diet | None, second: Diet | None) -> Diet | None:
+    """Returns the more restrictive supported diet without loosening either one."""
+    if first is None:
+        return second
+    if second is None:
+        return first
+    if first == "jain" or second == "jain":
+        return "jain"
+    return first if DIET_RANK[first] <= DIET_RANK[second] else second
 
 
 def opening_hours_allow_order(restaurant: Restaurant, current_time: datetime) -> bool:

@@ -172,3 +172,43 @@ class RestaurantCatalog(BaseModel):
     eta_minutes: int
     eta_is_estimate: bool
     dishes: list[CatalogDish]
+
+
+class CartItemRequest(BaseModel):
+    """Validates one set, increment, or remove cart operation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dish_id: str = Field(min_length=1, max_length=8)
+    quantity: int = Field(default=1, ge=1, le=20)
+    mode: Literal["set", "increment", "remove"] = "set"
+    replace_cart: bool = False
+    max_total: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=2)
+    max_eta: int | None = Field(default=None, ge=0)
+    diet: Diet | None = None
+    excluded_allergens: list[str] = Field(default_factory=list)
+
+
+class CartLine(BaseModel):
+    """Returns one priced dish line from the open cart."""
+
+    dish_id: str
+    restaurant_id: str
+    name: str
+    quantity: int
+    unit_price: Decimal
+    line_total: Decimal
+    eta_minutes: int
+    eta_is_estimate: bool
+
+
+class CartResponse(BaseModel):
+    """Returns the signed-in user's cart and its saved limits."""
+
+    restaurant_id: str | None
+    items: list[CartLine]
+    total: Decimal
+    eta_minutes: int | None
+    eta_is_estimate: bool
+    request_limits: dict[str, object]
+    version: int
