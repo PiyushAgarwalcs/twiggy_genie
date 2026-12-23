@@ -3,6 +3,7 @@ fastapi==0.168.4  # async HTTP API
 uvicorn[standard]==0.41.0  # ASGI server
 pydantic==2.12.5  # validated request and response models
 pydantic-settings==2.12.0  # settings loaded from environment
+python-dotenv==1.2.4  # load local settings from the ignored .env file
 
 # --- Database ---
 SQLAlchemy==2.0.48  # SQLAlchemy 2.0 async ORM and PostgreSQL access

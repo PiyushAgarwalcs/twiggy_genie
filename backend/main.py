@@ -14,6 +14,7 @@ from sqlalchemy import text
 
 from backend.auth import delete_expired_tokens, delete_old_eval_users
 from backend.database import SessionFactory, engine
+from backend.mcp_server import mcp, mcp_http_app
 from backend.models import Base
 from backend.routes import router
 
@@ -37,7 +38,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await delete_old_eval_users(session)
     cleanup_task = asyncio.create_task(cleanup_loop())
     try:
-        yield
+        async with mcp.session_manager.run():
+            yield
     finally:
         cleanup_task.cancel()
         try:
@@ -63,3 +65,6 @@ async def ready() -> dict[str, str]:
     async with engine.connect() as connection:
         await connection.execute(text("SELECT 1"))
     return {"status": "ready"}
+
+
+app.mount("/", mcp_http_app)

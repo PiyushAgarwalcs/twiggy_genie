@@ -559,7 +559,7 @@ Code written to the readability rules, tests added, all earlier tests green, no 
 
 ### Step 3: MCP skeleton, deployment and keep-alive
 
-- [ ] `/mcp` in `mcp_server.py` with bearer auth and `view_cart` returning an empty cart
+- [x] `/mcp` in `mcp_server.py` with bearer auth and `view_cart` returning an empty cart
 - [ ] Use **stateless** Streamable HTTP and read `Authorization: Bearer` on every request. Check the current MCP SDK docs for allowed-host (DNS rebinding) settings and the `/mcp` vs `/mcp/` redirect; test both on the deployed URL
 - [ ] Deploy backend (Docker, one worker) and database over HTTPS (human gives access). Record the live URL in the README
 - [ ] **Check (human):** MCP Inspector connects with an eval token and rejects a bad one; one real client (Cursor or Claude Desktop) also connects and calls `view_cart`, so handshake problems show up before all eight tools exist
@@ -697,7 +697,7 @@ Start only after Steps 1 to 14 work and the full 40-intent run has zero violatio
 Keep this short. Replace old notes instead of adding a diary.
 
 - **Current step:** 3
-- **Stopped at:** Step 2 is implemented and pushed. Ruff and mypy pass; all 24 tests pass against a fresh PostgreSQL database. Startup creates the schema and cleans expired tokens and old evaluation users; daily cleanup runs in the app lifespan task.
-- **Decisions:** repo is `PiyushAgarwalcs/twiggy_genie`; Groq free tier, cost `$0`; no agent framework (plain loop, rules in `agent_rules.py`); Genie state in `conversations.state`; one consent open at a time; no separate "order" flag (the confirmation ID is the proof); pipeline scripts run with `python -m pipelines.<name>`; browser tests mock the chat stream; token kinds are limited per route (2.4); web and MCP tokens last 30 days, Genie tokens 15 minutes, eval tokens 24 hours; signup and login limits are 10 per minute per IP, eval token limit is 60 per minute per IP; no Alembic (schema changes are handled as in 2.2)
-- **Open problems:** Step 3 deployment and live MCP checks require deployment access and a human login.
+- **Stopped at:** Step 3 local MCP work is implemented: `/mcp` is stateless, checks the bearer token on each request, and `view_cart` returns an empty cart. Ruff and mypy pass, 28 tests pass, and the Docker image builds. Local tests confirm the MCP handshake, tool listing/call, token failures, Host rejection, and `/mcp/` redirect to `/mcp`. The Groq key is stored only in ignored `.env`; `openai/gpt-oss-20b` passed one tool-call check. Full model comparison remains Step 11. Deployment and the requested path/host checks against the live URL need deployment access and a human login.
+- **Decisions:** repo is `PiyushAgarwalcs/twiggy_genie`; Groq free tier, cost `$0`; initial Groq model candidate is `openai/gpt-oss-20b` (tool-call smoke check passed; Step 11 benchmark is still required); no agent framework (plain loop, rules in `agent_rules.py`); Genie state in `conversations.state`; one consent open at a time; no separate "order" flag (the confirmation ID is the proof); pipeline scripts run with `python -m pipelines.<name>`; browser tests mock the chat stream; token kinds are limited per route (2.4); web and MCP tokens last 30 days, Genie tokens 15 minutes, eval tokens 24 hours; signup and login limits are 10 per minute per IP, eval token limit is 60 per minute per IP; MCP uses the installed `mcp==2.4.0` SDK v2 `MCPServer` API with local-only default host allowlist from `MCP_ALLOWED_HOSTS`; no Alembic (schema changes are handled as in 2.2)
+- **Open problems:** Step 3 deployment, live Inspector/client checks, and deployed `/mcp` versus `/mcp/` verification need deployment access and a human login.
 - **Eval failure for walkthrough:** none yet

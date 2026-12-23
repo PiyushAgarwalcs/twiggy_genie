@@ -86,7 +86,7 @@ async def authenticate_token(
     session: AsyncSession,
     raw_token: str,
     access_point: str,
-) -> User:
+) -> tuple[User, AuthToken]:
     """Returns the token's user after checking route policy and expiry."""
     allowed_kinds = TOKEN_ACCESS.get(access_point)
     if allowed_kinds is None:
@@ -116,7 +116,7 @@ async def authenticate_token(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",
         )
-    return user
+    return user, token_record
 
 
 async def delete_expired_tokens(session: AsyncSession) -> int:

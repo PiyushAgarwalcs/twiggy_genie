@@ -10,6 +10,10 @@ import logging
 import os
 from datetime import UTC, datetime
 
+from dotenv import load_dotenv
+
+load_dotenv()
+
 
 def required_setting(name: str) -> str:
     """Returns a required setting or raises a clear startup error."""
@@ -21,8 +25,16 @@ def required_setting(name: str) -> str:
 
 DATABASE_URL = required_setting("DATABASE_URL")
 GROQ_API_KEY = required_setting("GROQ_API_KEY")
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
 TOKEN_SECRET = required_setting("TOKEN_SECRET")
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
+MCP_ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.getenv(
+        "MCP_ALLOWED_HOSTS", "localhost:*,127.0.0.1:*,[::1]:*"
+    ).split(",")
+    if host.strip()
+]
 
 
 class JsonFormatter(logging.Formatter):

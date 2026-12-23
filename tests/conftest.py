@@ -17,6 +17,7 @@ os.environ.setdefault(
 )
 os.environ.setdefault("GROQ_API_KEY", "test-key")
 os.environ.setdefault("TOKEN_SECRET", "test-secret")
+os.environ.setdefault("MCP_ALLOWED_HOSTS", "localhost:*,127.0.0.1:*,[::1]:*,testserver.local")
 
 @pytest.fixture(scope="session")
 def client() -> Iterator[TestClient]:

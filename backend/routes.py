@@ -65,7 +65,8 @@ async def request_user(
     scheme, _, raw_token = authorization.partition(" ")
     if scheme.lower() != "bearer" or not raw_token:
         raise HTTPException(status_code=401, detail="Bearer token required")
-    return await authenticate_token(session, raw_token, access_point)
+    user, _ = await authenticate_token(session, raw_token, access_point)
+    return user
 
 
 @router.post("/api/auth/signup", response_model=TokenResponse, status_code=201)
