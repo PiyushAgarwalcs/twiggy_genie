@@ -604,11 +604,11 @@ Code written to the readability rules, tests added, all earlier tests green, no 
 
 ### Step 9: All eight tools
 
-- [ ] Tools from 2.6 in `mcp_server.py`, with short clear descriptions, typed outputs and recoverable errors
+- [x] Tools from 2.6 in `mcp_server.py`, with short clear descriptions, typed outputs and recoverable errors
 - [ ] Redeploy
-- [ ] **Check:** `test_mcp.py`: an automated MCP client completes an order; allergen traps, budget traps and an injected description (R007, R023) are all handled by the server alone
+- [x] **Check:** `test_mcp.py`: an automated MCP client completes an order; allergen traps, budget traps and an injected description (R007, R023) are all handled by the server alone
 - [ ] **Check (human):** repeat it in Inspector, Cursor or Claude Desktop against the deployed server
-- [ ] **Commit and push:** `feat: complete mcp server`
+- [x] **Commit and push:** `feat: complete mcp server`
 
 ### Step 10: Evaluation pipeline
 
@@ -697,7 +697,7 @@ Start only after Steps 1 to 14 work and the full 40-intent run has zero violatio
 Keep this short. Replace old notes instead of adding a diary.
 
 - **Current step:** 9
-- **Stopped at:** Step 8 is complete. Orders can be listed, viewed, and cancelled while PLACED or ACCEPTED. The single-worker simulator moves active orders through all five states at a configurable interval, with conditional updates protecting cancellation races. It makes no repeated database calls while idle and wakes after checkout. Ruff and mypy pass; all 70 tests pass.
+- **Stopped at:** Step 9 implementation and automated checks are complete. All eight MCP tools use the shared backend services, return typed results, and mark recoverable errors with code/message/next_step. Tests complete checkout over MCP and cover allergen, budget, and R007/R023 injection traps; all 71 tests pass and Ruff/mypy pass. Redeploy and the required human Inspector check remain.
 - **Decisions:** repo is `PiyushAgarwalcs/twiggy_genie`; Groq free tier, cost `$0`; initial Groq model candidate is `openai/gpt-oss-20b` (tool-call smoke check passed; Step 11 benchmark is still required); no agent framework (plain loop, rules in `agent_rules.py`); Genie state in `conversations.state`; one consent open at a time; no separate "order" flag (the confirmation ID is the proof); pipeline scripts run with `python -m pipelines.<name>`; browser tests mock the chat stream; token kinds are limited per route (2.4); web and MCP tokens last 30 days, Genie tokens 15 minutes, eval tokens 24 hours; signup and login limits are 10 per minute per IP, eval token limit is 60 per minute per IP; MCP uses the installed `mcp==2.4.0` SDK v2 `MCPServer` API with local-only default host allowlist from `MCP_ALLOWED_HOSTS`; no Alembic (schema changes are handled as in 2.2)
-- **Open problems:** none for Step 8.
+- **Open problems:** Step 9 is waiting on the deployed endpoint and its human Inspector check.
 - **Eval failure for walkthrough:** none yet
