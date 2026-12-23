@@ -23,5 +23,6 @@ groq==1.1.1  # official Groq client for Genie
 httpx==0.28.1  # async API test client
 pytest==9.0.2  # test runner
 pytest-asyncio==1.3.0  # async pytest support
+playwright==1.66.1  # real browser automation for the sign-in/profile and ordering flows
 ruff==0.14.10  # linting and formatting
 mypy==1.19.1  # static type checking

@@ -30,13 +30,14 @@ def make_restaurant(
     restaurant_id: str = "RTEST1",
     is_open: bool = True,
     open_hours: str = "00:00-23:59",
+    cuisine: str = "Cafe",
 ) -> Restaurant:
     """Creates an unsaved restaurant for isolated rule tests."""
     return Restaurant(
         id=restaurant_id,
         name="Test Cafe",
         city="Bengaluru",
-        cuisine="Cafe",
+        cuisine=cuisine,
         description="test description",
         lat=12.97,
         lng=77.59,
@@ -212,7 +213,7 @@ def catalog_data(client: TestClient) -> Iterator[dict[str, str]]:
     async def insert_rows(session: AsyncSession) -> None:
         session.add_all(
             [
-                make_restaurant(restaurant_id),
+                make_restaurant(restaurant_id, cuisine="South Indian"),
                 Restaurant(
                     id=closed_id,
                     name="Closed Cafe",

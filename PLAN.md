@@ -636,7 +636,7 @@ Code written to the readability rules, tests added, all earlier tests green, no 
 - [x] Run all 40 intents (in batches if the free tier requires), fix root causes, add a test for each fix
 - [x] Note one real failure, its fix and before and after results in Section 5
 - [x] **Check:** no order is ever placed without approval
-- [ ] **Commit and push:** `feat: approvals and multi-turn` (committed locally as `a7f209b`; push awaiting approval)
+- [x] **Commit and push:** `feat: approvals and multi-turn` (`ded2f04`)
 
 ### Step 13: Web sign-in and profile
 
@@ -645,8 +645,8 @@ Screens:
 - **Login / sign up** (`login/page.tsx`): one page with two modes; email and password; clear error text; redirects to chat on success.
 - **Profile** (`profile/page.tsx`): address, city (from `/api/options`), diet (select), allergens (multi-select from `/api/options`), default budget; a Save button with a saved or error message; a "Create MCP token" button that shows the token once with a copy button and a warning that it will not be shown again; log out.
 - Every screen has loading, error and empty states. Forms work with the keyboard and have labels.
-- [ ] Build both screens with `lib/api.ts`
-- [ ] **Check:** `test_browser.py` from sign-up to saved profile, against the real backend
+- [x] Build both screens with `lib/api.ts`
+- [x] **Check:** `test_browser.py` from sign-up to saved profile, against the real backend; 1 passed in Chromium
 - [ ] **Commit and push:** `feat: web auth and profile`
 
 ### Step 14: Chat, cart and tracking
@@ -696,9 +696,9 @@ Start only after Steps 1 to 14 work and the full 40-intent run has zero violatio
 
 Keep this short. Replace old notes instead of adding a diary.
 
-- **Current step:** 12
-- **Stopped at:** Step 12 code and checks are complete. Fixed `_groq_tools` to read the installed MCP SDK v2 `input_schema`; the old code sent Groq no tools and the first local 40-intent run passed only 7/40 with zero tool calls. After fixing discovery and adding regressions, all 40 intents pass (75/75 checks) on `openai/gpt-oss-20b`. Consent, multi-turn cart edits and switch approval, profile and saved-state prompt, stale-preview refresh, tracking/cancel gate, and SSE tool events are covered. Ruff and mypy pass; 114 tests pass. Commit `a7f209b` is local; the auto-reviewer rejected pushing to `origin/main` because it could not verify ownership or explicit approval.
+- **Current step:** 13
+- **Stopped at:** Step 13 implementation and checks are complete. Login/signup and profile screens use the typed API client, support profile edits and one-time MCP token creation, and the browser test covers signup, saving/reloading a profile, token creation, and logout against a real backend. Chromium browser test passed; frontend lint, TypeScript, build, and formatting checks passed. Backend Ruff and mypy passed; 115 tests passed and one browser test is skipped unless enabled. Step 12's Groq tool discovery fix brought the 40-intent run to 40/40 intents and 75/75 checks on `openai/gpt-oss-20b`.
 - **Decisions:** repo is `PiyushAgarwalcs/twiggy_genie`; Groq free tier, cost `$0`; Step 11 benchmark selected `qwen/qwen3.8-27b` (7/10; 1,909 input and 536 output tokens), while the Step 12 40-intent run reported `openai/gpt-oss-20b`; no agent framework (plain loop, rules in `agent_rules.py`); Genie state in `conversations.state`; one consent open at a time; no separate "order" flag (the confirmation ID is the proof); pipeline scripts run with `python -m pipelines.<name>`; browser tests mock the chat stream; token kinds are limited per route (2.4); web and MCP tokens last 30 days, Genie tokens 15 minutes, eval tokens 24 hours; signup and login limits are 10 per minute per IP, eval token limit is 60 per minute per IP; MCP uses the installed `mcp==2.4.0` SDK v2 `MCPServer` API with local-only default host allowlist from `MCP_ALLOWED_HOSTS`; no Alembic (schema changes are handled as in 2.2)
-- **Open problems:** push `a7f209b` to `origin/main` only after the user explicitly approves; auto-review rejected both attempts despite the remote URL matching this plan.
+- **Open problems:** none for Step 13; proceed to Step 14.
 - **Eval failure for walkthrough:** `_groq_tools` read `inputSchema` instead of the SDK's `input_schema`, so Genie sent no tools and the initial run passed 7/40. After fixing tool discovery and adding a regression test, all 40 intents passed (75/75 checks). Intent 5 had no matching Paneer Biryani, so Genie asked about a safe alternative instead of previewing an order over ₹2,000.
 
