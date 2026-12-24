@@ -184,7 +184,8 @@ def _grounded_dishes(restaurants: list[object]) -> list[dict[str, object]]:
 def _requested_max_price(message: str) -> Decimal | None:
     """Reads an explicit under/below price limit from the current user message."""
     match = re.search(
-        r"\b(?:under|below|less\s+than)\s*(?:₹|rs\.?\s*)?(\d+(?:\.\d{1,2})?)",
+        r"\b(?:under|below|less\s+than)\s*(?:₹|rs\.?\s*)?"
+        r"(\d+(?:\.\d{1,2})?)\s*(?:rs\.?|rupees?)?\b",
         message,
         re.IGNORECASE,
     )
@@ -484,18 +485,39 @@ def _is_clear_search(message: str) -> bool:
         words & {"restaurant", "restaurants", "food", "dinner", "lunch", "menu", "dish", "dishes"}
     )
     # Only shortcut broad searches whose filters can be represented deterministically.
-    return (
+    direct_dish_search = (
         has_action
         and has_food_topic
         and re.fullmatch(
             r"\s*(?:find|search|show|recommend|suggest)\s+"
-            r"(?:any\s+)?(?:dish|dishes|food)"
-            r"(?:\s+(?:in\s+\w+|under\s+₹?\d+))*[?.!]?\s*",
+            r"(?:(?:any|some|a)\s+)?(?:dish|dishes|food)"
+            r"(?:\s+(?:in\s+[a-z]+|under\s+(?:₹|rs\.?\s*)?\d+(?:\.\d{1,2})?"
+            r"\s*(?:rs\.?|rupees?)?))*[?.!]?\s*",
             message,
             re.IGNORECASE,
         )
         is not None
     )
+    budget_only_search = _requested_max_price(message) is not None and re.fullmatch(
+        r"\s*(?:(?:find|search|show|recommend|suggest)\s+)?"
+        r"(?:(?:any|some|a|dish|dishes|food)\s+)?"
+        r"(?:under|below|less\s+than)\s+(?:₹|rs\.?\s*)?\d+(?:\.\d{1,2})?"
+        r"\s*(?:rs\.?|rupees?)?(?:\s+in\s+[a-z]+)?[?.!]?\s*",
+        message,
+        re.IGNORECASE,
+    ) is not None
+    return direct_dish_search or budget_only_search
+
+
+def _is_city_only_message(message: str) -> bool:
+    """Recognizes a short city reply to a request for search location."""
+    if not _cities_in_message(message):
+        return False
+    remainder = message.casefold()
+    for city in (*ALLOWED_CITIES, "Bangalore", "Banglore"):
+        remainder = re.sub(rf"(?<![\w]){re.escape(city.casefold())}(?![\w])", " ", remainder)
+    remainder = re.sub(r"\b(?:city|is|in|please|search|look|there)\b", " ", remainder)
+    return not remainder.strip(" \t,?.!")
 
 
 def _resolve_add_reference(message: str, state: dict[str, object]) -> tuple[str | None, str | None]:
@@ -550,7 +572,7 @@ def _resolve_add_reference(message: str, state: dict[str, object]) -> tuple[str 
 
 def _is_followup(message: str) -> bool:
     """Identify short references that benefit from the previous search context."""
-    return bool(
+    return _is_city_only_message(message) or bool(
         re.search(
             r"\b(this|that|it|those|these|first|second|third|instead|cheaper|same|"
             r"make it|how much|another size|proceed|yes|remove)\b",
@@ -605,8 +627,23 @@ async def chat_events(user: User, message: str, conversation_id: int) -> AsyncIt
                 state.pop("last_search_arguments", None)
             genie_token, _ = await issue_token(session, user.id, "genie")
             await session.commit()
+        previous_user_message = (
+            str(history[-1].get("content", "")) if history else ""
+        )
+        previous_price_limit = (
+            _requested_max_price(previous_user_message) if _is_city_only_message(message) else None
+        )
         history.append(cast(ChatCompletionMessageParam, {"role": "user", "content": message}))
         yield event("start", {"conversation_id": conversation_id})
+        requested_price = _requested_max_price(message)
+        if _is_clear_search(message) and requested_price is not None:
+            cities = _cities_in_message(message)
+            if not cities and not user.city:
+                answer = f"Which city should I search for dishes under ₹{requested_price}?"
+                await _save_exchange(conversation_id, message, answer, state, [])
+                yield event("message", {"text": answer, "tool_trace": []})
+                yield _done(conversation_id)
+                return
         try:
             async with httpx2.AsyncClient(
                 headers={"Authorization": f"Bearer {genie_token}"}, timeout=20
@@ -726,13 +763,16 @@ async def chat_events(user: User, message: str, conversation_id: int) -> AsyncIt
                             yield event("message", {"text": answer, "tool_trace": trace})
                             yield _done(conversation_id)
                             return
-                        if _is_clear_search(message) and user.city:
+                        cities = _cities_in_message(message)
+                        if (
+                            _is_clear_search(message) or previous_price_limit is not None
+                        ) and (cities or user.city):
                             yield event("status", {"text": "Searching the catalog…"})
-                            cities = _cities_in_message(message)
+                            search_city = cities[0] if cities else cast(str, user.city)
                             search_arguments: dict[str, object] = {
-                                "city": cities[0] if cities else user.city
+                                "city": search_city
                             }
-                            price_limit = _requested_max_price(message)
+                            price_limit = requested_price or previous_price_limit
                             if price_limit is not None:
                                 search_arguments["max_price"] = str(price_limit)
                             search_response = await mcp_session.call_tool(

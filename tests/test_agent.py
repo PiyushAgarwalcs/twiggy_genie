@@ -36,6 +36,9 @@ from backend.agent import (
     _authoritative_answer,
     _cities_in_message,
     _groq_tools,
+    _is_city_only_message,
+    _is_clear_search,
+    _is_followup,
     _normalize_tool_arguments,
     _requested_max_price,
     _system_prompt,
@@ -203,11 +206,34 @@ def test_explicit_cities_are_extracted_from_the_user_message(
 
 @pytest.mark.parametrize(
     ("message", "limit"),
-    [("any dish under 100", Decimal("100")), ("below ₹250", Decimal("250")), ("how much", None)],
+    [
+        ("any dish under 100", Decimal("100")),
+        ("under 100 rs", Decimal("100")),
+        ("suggest dish under 100 rs in Chennai", Decimal("100")),
+        ("below ₹250", Decimal("250")),
+        ("how much", None),
+    ],
 )
 def test_price_limit_is_extracted_from_current_message(message: str, limit: Decimal | None) -> None:
     """Carries explicit budget wording into the catalog filter."""
     assert _requested_max_price(message) == limit
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["suggest dish under 100 rs in Chennai", "find any dish under ₹100"],
+)
+def test_budget_dish_queries_are_deterministic_searches(message: str) -> None:
+    """Accepts common budget wording and a city even when profile city is empty."""
+    assert _is_clear_search(message)
+
+
+def test_city_reply_continues_a_location_clarification() -> None:
+    """A city-only answer keeps the prior budget request available for search."""
+    assert _is_city_only_message("Chennai")
+    assert _is_city_only_message("city is Chennai")
+    assert _is_followup("Chennai")
+    assert not _is_city_only_message("dosa in Chennai")
 
 
 def test_commerce_answer_uses_only_server_cart_numbers() -> None:
@@ -298,10 +324,12 @@ def test_chat_search_add_sse_matches_cart_api_without_preview_claim(
     suffix = uuid4().hex[:6].upper()
     restaurant_id = f"Z{suffix}"
     dish_id = f"Y{suffix}"
-    token = client.post(
-        "/api/eval/token",
-        json={"city": "Chennai", "diet": "veg", "allergens": [], "budget": None},
-    ).json()["token"]
+    email = f"budget-{suffix.lower()}@example.test"
+    signup = client.post(
+        "/api/auth/signup", json={"email": email, "password": "TastyGenie-Test-2026!"}
+    )
+    assert signup.status_code == 201
+    token = signup.json()["token"]
     user_id = client.get("/api/users/me", headers={"Authorization": f"Bearer {token}"}).json()["id"]
 
     async def insert_catalog() -> None:
@@ -459,16 +487,29 @@ def test_chat_search_add_sse_matches_cart_api_without_preview_claim(
     )
     headers = {"Authorization": f"Bearer {token}"}
     try:
+        location_prompt = client.post(
+            "/api/chat", json={"message": "under 100 rs"}, headers=headers
+        )
+        assert "Which city" in location_prompt.text
+
         search_response = client.post(
-            "/api/chat",
-            json={"message": "find any dish under 100"},
-            headers=headers,
+            "/api/chat", json={"message": "chennai"}, headers=headers
         )
         assert search_response.status_code == 200
+        assert '"city": "Chennai"' in search_response.text
         assert '"max_price": "100"' in search_response.text
+
+        explicit_search = client.post(
+            "/api/chat",
+            json={"message": "suggest dish under 100 rs in Chennai"},
+            headers=headers,
+        )
+        assert explicit_search.status_code == 200
+        assert '"city": "Chennai"' in explicit_search.text
+        assert '"max_price": "100"' in explicit_search.text
         search_message = next(
             json.loads(block.split("data: ", 1)[1])["text"]
-            for block in search_response.text.split("\n\n")
+            for block in explicit_search.text.split("\n\n")
             if block.startswith("event: message\n")
         )
         assert "Smoke Test Idli" in search_message
@@ -507,6 +548,7 @@ def test_chat_search_add_sse_matches_cart_api_without_preview_claim(
                     await session.execute(delete(CartItem).where(CartItem.dish_id == dish_id))
                     await session.execute(delete(Dish).where(Dish.id == dish_id))
                     await session.execute(delete(Restaurant).where(Restaurant.id == restaurant_id))
+                    await session.execute(delete(User).where(User.id == user_id))
                     await session.commit()
             finally:
                 await engine.dispose()
