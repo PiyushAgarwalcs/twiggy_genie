@@ -40,19 +40,18 @@ export function CartPanel({
           <ul className="cart-lines">
             {cart.items.map((item) => (
               <li key={item.dish_id}>
-                <div>
-                  <strong>{item.name}</strong>
-                  <small>
-                    {item.quantity} × ₹{item.unit_price}
-                  </small>
+                <div className="cart-item-details">
+                  <div className="cart-item-heading">
+                    <strong title={item.name}>{item.name}</strong>
+                    <strong className="cart-item-price">₹{item.line_total}</strong>
+                  </div>
                   <div className="quantity-controls">
                     <button type="button" disabled={pending || item.quantity <= 1} aria-label={`Decrease ${item.name} quantity`} onClick={() => void onChange(item.dish_id, "set", item.quantity - 1)}>−</button>
-                    <span>{item.quantity}</span>
+                    <span aria-label={`Quantity ${item.quantity}`}>{item.quantity}</span>
                     <button type="button" disabled={pending || item.quantity >= 20} aria-label={`Increase ${item.name} quantity`} onClick={() => void onChange(item.dish_id, "set", item.quantity + 1)}>+</button>
                     <button type="button" className="text-button" disabled={pending} onClick={() => void onChange(item.dish_id, "remove")}>Remove</button>
                   </div>
                 </div>
-                <strong>₹{item.line_total}</strong>
               </li>
             ))}
           </ul>

@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import { DishCards } from "@/components/DishCards";
 import {
@@ -208,14 +208,24 @@ export function ChatPanel({ cart, cartPending, city, diet, onCartItem, onCartCha
     void sendMessage(draft);
   }
 
+  function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      if (draft.trim() && !busy) void sendMessage(draft);
+    }
+  }
+
   return (
     <section className="chat-workspace" aria-label="Chat with Genie">
       <aside className={`chat-sidebar ${historyOpen ? "history-open" : ""}`} aria-label="Chat history">
-        <button className="primary-button new-chat" type="button" onClick={() => void newChat()}>+ New chat</button>
+        <button className="primary-button new-chat" type="button" onClick={() => void newChat()}>
+          <span className="new-chat-icon" aria-hidden="true">+</span>
+          <span>New chat</span>
+        </button>
         <p className="sidebar-label">Recent chats</p>
         <div className="chat-list">
           {chats.map((chat) => <div className={`chat-list-row ${active === chat.id ? "selected" : ""}`} key={chat.id}>
-            <button type="button" className="chat-select" onClick={() => void openChat(chat.id)}>{chat.title}</button>
+            <button type="button" className="chat-select" title={chat.title} onClick={() => void openChat(chat.id)}>{chat.title}</button>
             <button type="button" className="icon-action" aria-label={`Delete ${chat.title}`} disabled={busy} onClick={() => void removeChat(chat.id)}>×</button>
           </div>)}
           {!chats.length && <p className="field-hint">Your chats will appear here.</p>}
@@ -231,13 +241,17 @@ export function ChatPanel({ cart, cartPending, city, diet, onCartItem, onCartCha
         </div>
         <div className="chat-messages" aria-live="polite" aria-busy={busy}>
           {loading ? <p className="empty-state">Loading chat…</p> : !messages.length ? (
-            <div className="chat-welcome"><h2>What sounds good?</h2><p>Find a dish, compare menus, or add food to your cart.</p>
-              <button className="secondary-button" type="button" onClick={() => void sendMessage("Find vegetarian dishes in Chennai")}>Find vegetarian dishes</button>
+            <div className="chat-welcome"><span className="welcome-mark" aria-hidden="true">✳</span><p className="eyebrow">A little inspiration</p><h2>What sounds good?</h2><p>Ask for a dish, set a budget, or explore what’s on the menu in {city}.</p>
+              <div className="suggestion-list" aria-label="Suggested messages">
+                <button className="secondary-button" type="button" onClick={() => void sendMessage("Show me popular dishes")}>Show popular dishes <span aria-hidden="true">↗</span></button>
+                <button className="secondary-button" type="button" onClick={() => void sendMessage("Suggest something under ₹200")}>Find something under ₹200 <span aria-hidden="true">↗</span></button>
+              </div>
             </div>
           ) : messages.map((message, index) => {
             const results = resultsFromTrace(message, city, diet);
             const hiddenByPreferences = results.length === 0 && catalogResultHasItems(message);
             return <article className={`chat-bubble ${message.role}`} key={index}>
+              <span className="message-author">{message.role === "user" ? "You" : "Genie"}</span>
               {message.content && <p>{results.length
                 ? "Matching catalog dishes"
                 : hiddenByPreferences
@@ -245,6 +259,9 @@ export function ChatPanel({ cart, cartPending, city, diet, onCartItem, onCartCha
                   : message.content}</p>}
               {results.length > 0 && <DishCards restaurants={results} cart={cart} pending={cartPending}
                 onAdd={(id) => void onCartItem(id, "set")} onRemove={(id) => void onCartItem(id, "remove")} />}
+              {message.role === "assistant" && message.tool_trace?.length ? <details className="tool-trace">
+                <summary>Checked {message.tool_trace.map((call) => call.name.replaceAll("_", " ")).join(" · ")}</summary>
+              </details> : null}
             </article>;
           })}
           {busy && <p className="typing-state" role="status">{status || "Genie is working…"}</p>}
@@ -259,10 +276,11 @@ export function ChatPanel({ cart, cartPending, city, diet, onCartItem, onCartCha
         </section>}
         <form className="chat-composer" onSubmit={submit}>
           <label className="sr-only" htmlFor="chat-message">Message Genie</label>
-          <textarea id="chat-message" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Ask Genie about food…" rows={2} />
+          <textarea id="chat-message" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={handleComposerKeyDown} placeholder="Ask Genie about food…" rows={2} />
           {busy ? <button className="secondary-button" type="button" onClick={() => stream.current?.abort()}>Stop</button> :
             <button className="primary-button" disabled={!draft.trim()} type="submit">Send</button>}
         </form>
+        <p className="composer-hint">Press Ctrl + Enter to send</p>
       </section>
     </section>
   );
