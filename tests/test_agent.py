@@ -35,12 +35,17 @@ from backend import agent
 from backend.agent import (
     _authoritative_answer,
     _cities_in_message,
+    _explicit_search_allergens,
+    _explicit_search_diet,
     _groq_tools,
+    _is_catalog_search_request,
     _is_city_only_message,
     _is_clear_search,
     _is_followup,
+    _mcp_result_payload,
     _normalize_tool_arguments,
     _requested_max_price,
+    _requested_search_text,
     _system_prompt,
     _text_tool_request,
     _update_state,
@@ -210,6 +215,9 @@ def test_explicit_cities_are_extracted_from_the_user_message(
         ("any dish under 100", Decimal("100")),
         ("under 100 rs", Decimal("100")),
         ("suggest dish under 100 rs in Chennai", Decimal("100")),
+        ("show dishes up to ₹120 in Pune", Decimal("120")),
+        ("vegetarian food at most 250 rupees", Decimal("250")),
+        ("anything within Rs. 80 or less", Decimal("80")),
         ("below ₹250", Decimal("250")),
         ("how much", None),
     ],
@@ -221,7 +229,12 @@ def test_price_limit_is_extracted_from_current_message(message: str, limit: Deci
 
 @pytest.mark.parametrize(
     "message",
-    ["suggest dish under 100 rs in Chennai", "find any dish under ₹100"],
+    [
+        "suggest dish under 100 rs in Chennai",
+        "find any dish under ₹100",
+        "show me a vegetarian dish under ₹100 in Chennai",
+        "show restaurants less than Rs. 250 in Pune",
+    ],
 )
 def test_budget_dish_queries_are_deterministic_searches(message: str) -> None:
     """Accepts common budget wording and a city even when profile city is empty."""
@@ -234,6 +247,42 @@ def test_city_reply_continues_a_location_clarification() -> None:
     assert _is_city_only_message("city is Chennai")
     assert _is_followup("Chennai")
     assert not _is_city_only_message("dosa in Chennai")
+    assert not _is_catalog_search_request("city is Chennai")
+    assert not _is_catalog_search_request("recommend a healthy dish in Chennai")
+    assert _is_clear_search("any dish")
+    assert _is_clear_search("tell anything thats available")
+    assert _is_clear_search("what's available")
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("I want aloo paratha in Chennai", "aloo paratha"),
+        ("I want aalo paratha in Chennai", "aloo paratha"),
+        ("Do you have dosa?", "dosa"),
+        ("show me a vegetarian dish under ₹100 in Chennai", None),
+    ],
+)
+def test_direct_search_extracts_only_catalog_keywords(message: str, expected: str | None) -> None:
+    """Does not pass price, city, diet or filler wording into the dish keyword."""
+    assert _requested_search_text(message) == expected
+
+
+@pytest.mark.parametrize(
+    ("message", "diet", "allergens"),
+    [
+        ("vegetarian dish, no peanuts", "veg", ["peanut"]),
+        ("jain food, gluten free", "jain", ["gluten"]),
+        ("vegan meals without dairy", "veg", ["dairy"]),
+        ("prawn curry", None, []),
+    ],
+)
+def test_search_constraints_are_extracted(
+    message: str, diet: str | None, allergens: list[str]
+) -> None:
+    """Preserves explicit diet and allergen constraints independent of model phrasing."""
+    assert _explicit_search_diet(message) == diet
+    assert _explicit_search_allergens(message) == allergens
 
 
 def test_commerce_answer_uses_only_server_cart_numbers() -> None:
@@ -260,6 +309,30 @@ def test_commerce_answer_uses_only_server_cart_numbers() -> None:
     assert "₹338.00" in answer
     assert "delivery" not in answer.lower()
     assert "GST" not in answer
+
+
+def test_empty_budget_search_explains_only_the_returned_catalog_scope() -> None:
+    """Explains a budget miss without claiming citywide menu absence or inventing offers."""
+    answer = _authoritative_answer(
+        [
+            {
+                "name": "search_restaurants",
+                "arguments": {"city": "Chennai", "max_price": "100"},
+                "result": [],
+            }
+        ]
+    )
+    assert answer is not None
+    assert "at or below ₹100" in answer
+    assert "these results only" in answer
+    assert "higher limit" in answer
+    assert "restaurants offer" not in answer
+
+
+def test_empty_mcp_catalog_result_stays_an_empty_result() -> None:
+    """Does not convert an ordinary empty search into a synthetic error object."""
+    response = SimpleNamespace(structured_content=[], is_error=False, content=[])
+    assert _mcp_result_payload(response) == []
 
 
 def test_expired_search_results_cannot_authorize_cart_add() -> None:
@@ -371,7 +444,7 @@ def test_chat_search_add_sse_matches_cart_api_without_preview_claim(
             await engine.dispose()
 
     asyncio.run(insert_catalog())
-    selected: dict[str, str] = {}
+    selected: dict[str, object] = {}
 
     class FakeSession:
         async def __aenter__(self) -> "FakeSession":
@@ -387,6 +460,7 @@ def test_chat_search_add_sse_matches_cart_api_without_preview_claim(
             return SimpleNamespace(tools=[])
 
         async def call_tool(self, name: str, arguments: dict[str, object]) -> SimpleNamespace:
+            selected["last_arguments"] = arguments
             async with SessionFactory() as session:
                 user = await session.get(User, user_id)
                 assert user is not None
@@ -404,7 +478,8 @@ def test_chat_search_add_sse_matches_cart_api_without_preview_claim(
                             else None
                         ),
                     )
-                    selected["dish_id"] = results[0].dishes[0].id
+                    if results:
+                        selected["dish_id"] = results[0].dishes[0].id
                     return SimpleNamespace(
                         structured_content=[item.model_dump(mode="json") for item in results],
                         is_error=False,
@@ -451,7 +526,7 @@ def test_chat_search_add_sse_matches_cart_api_without_preview_claim(
             messages = cast(list[dict[str, object]], kwargs["messages"])
             current = str(messages[-1].get("content", ""))
             if current.casefold() == "add this in cart":
-                call = FakeCall(selected["dish_id"])
+                call = FakeCall(str(selected["dish_id"]))
                 delta = SimpleNamespace(
                     content=None,
                     tool_calls=[
@@ -492,12 +567,29 @@ def test_chat_search_add_sse_matches_cart_api_without_preview_claim(
         )
         assert "Which city" in location_prompt.text
 
-        search_response = client.post(
-            "/api/chat", json={"message": "chennai"}, headers=headers
-        )
+        search_response = client.post("/api/chat", json={"message": "chennai"}, headers=headers)
         assert search_response.status_code == 200
         assert '"city": "Chennai"' in search_response.text
         assert '"max_price": "100"' in search_response.text
+
+        missing_dish = client.post(
+            "/api/chat", json={"message": "I want Aalo Paratha in Chennai"}, headers=headers
+        )
+        assert missing_dish.status_code == 200
+        assert "couldn't find an exact listing for aloo paratha" in missing_dish.text.casefold()
+        assert "Smoke Test Idli" in missing_dish.text
+        assert missing_dish.text.count("event: tool_call\n") == 2
+
+        dietary_search = client.post(
+            "/api/chat",
+            json={"message": "show me a vegetarian dish under ₹100 in Chennai"},
+            headers=headers,
+        )
+        assert dietary_search.status_code == 200
+        dietary_arguments = cast(dict[str, object], selected["last_arguments"])
+        assert dietary_arguments["city"] == "Chennai"
+        assert dietary_arguments["max_price"] == "100"
+        assert dietary_arguments["diet"] == "veg"
 
         explicit_search = client.post(
             "/api/chat",
@@ -514,6 +606,15 @@ def test_chat_search_add_sse_matches_cart_api_without_preview_claim(
         )
         assert "Smoke Test Idli" in search_message
         assert "₹85.00" in search_message
+
+        exact_search = client.post(
+            "/api/chat",
+            json={"message": "I want Smoke Test Idli under Rs. 100 in Chennai"},
+            headers=headers,
+        )
+        assert exact_search.status_code == 200
+        assert '"text": "smoke test idli"' in exact_search.text.casefold()
+        assert '"max_price": "100"' in exact_search.text
 
         add_response = client.post(
             "/api/chat", json={"message": "add this in cart"}, headers=headers
@@ -539,6 +640,22 @@ def test_chat_search_add_sse_matches_cart_api_without_preview_claim(
         assert "₹999" not in add_message
         assert "GST" not in add_message
         assert "event: preview" not in add_response.text
+
+        dish_chat_id = client.post("/api/conversations", headers=headers).json()["id"]
+        dish_prompt = client.post(
+            "/api/chat",
+            json={"message": "I want Aalo Paratha", "conversation_id": dish_chat_id},
+            headers=headers,
+        )
+        assert "which city should i search for aloo paratha?" in dish_prompt.text.casefold()
+        dish_result = client.post(
+            "/api/chat",
+            json={"message": "Chennai", "conversation_id": dish_chat_id},
+            headers=headers,
+        )
+        assert dish_result.status_code == 200
+        assert "couldn't find an exact listing for aloo paratha" in dish_result.text.casefold()
+        assert "Smoke Test Idli" in dish_result.text
     finally:
 
         async def remove_catalog() -> None:

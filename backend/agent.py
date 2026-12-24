@@ -159,6 +159,17 @@ def _unwrap_result(result: object) -> object:
     return result
 
 
+def _mcp_result_payload(response: object) -> object:
+    """Preserves valid empty MCP results instead of replacing them with fallback content."""
+    structured = getattr(response, "structured_content", None)
+    if structured is not None:
+        return structured
+    return {
+        "is_error": bool(getattr(response, "is_error", False)),
+        "content": [getattr(item, "text", "") for item in getattr(response, "content", [])],
+    }
+
+
 def _grounded_dishes(restaurants: list[object]) -> list[dict[str, object]]:
     """Keeps exact menu fields for dishes actually returned and allowed by the catalog."""
     dishes: list[dict[str, object]] = []
@@ -184,8 +195,9 @@ def _grounded_dishes(restaurants: list[object]) -> list[dict[str, object]]:
 def _requested_max_price(message: str) -> Decimal | None:
     """Reads an explicit under/below price limit from the current user message."""
     match = re.search(
-        r"\b(?:under|below|less\s+than)\s*(?:₹|rs\.?\s*)?"
-        r"(\d+(?:\.\d{1,2})?)\s*(?:rs\.?|rupees?)?\b",
+        r"\b(?:under|below|less\s+than|up\s+to|within|at\s+most|no\s+more\s+than)"
+        r"\s*(?:₹|rs\.?\s*)?(\d+(?:\.\d{1,2})?)"
+        r"\s*(?:rs\.?|rupees?)?(?:\s+or\s+less)?\b",
         message,
         re.IGNORECASE,
     )
@@ -261,11 +273,17 @@ def _authoritative_answer(trace: list[dict[str, object]]) -> str | None:
             if not result:
                 scope = f" in {city}" if isinstance(city, str) and city else ""
                 item = f" for {query}" if isinstance(query, str) and query else ""
+                price = arguments.get("max_price") if isinstance(arguments, dict) else None
+                if price is not None:
+                    return (
+                        f"The catalog returned no dishes{item}{scope} at or below "
+                        f"{_money(price)} for this search. That describes these results only. "
+                        "I can search the same city with a higher limit if you want."
+                    )
                 return (
-                    f"I couldn't find a matching menu listing{item}{scope} "
-                    "in these catalog results. "
-                    "That doesn't establish what every restaurant offers. Want me to show other "
-                    "matching dishes in the same city?"
+                    f"The catalog returned no matching menu listing{item}{scope} for this search. "
+                    "That doesn't establish what every restaurant offers. "
+                    "I can search the same city more broadly if you want."
                 )
             lines = _menu_lines(result)
             return "Here are the matching catalog results:\n" + "\n".join(lines)
@@ -482,31 +500,241 @@ def _is_clear_search(message: str) -> bool:
     words = set(message.lower().replace("?", " ").replace(",", " ").split())
     has_action = bool(words & {"find", "search", "show", "recommend", "suggest"})
     has_food_topic = bool(
-        words & {"restaurant", "restaurants", "food", "dinner", "lunch", "menu", "dish", "dishes"}
+        words
+        & {
+            "restaurant",
+            "restaurants",
+            "food",
+            "dinner",
+            "lunch",
+            "meal",
+            "meals",
+            "menu",
+            "dish",
+            "dishes",
+        }
     )
     # Only shortcut broad searches whose filters can be represented deterministically.
     direct_dish_search = (
         has_action
         and has_food_topic
         and re.fullmatch(
-            r"\s*(?:find|search|show|recommend|suggest)\s+"
-            r"(?:(?:any|some|a)\s+)?(?:dish|dishes|food)"
-            r"(?:\s+(?:in\s+[a-z]+|under\s+(?:₹|rs\.?\s*)?\d+(?:\.\d{1,2})?"
-            r"\s*(?:rs\.?|rupees?)?))*[?.!]?\s*",
+            r"\s*(?:please\s+)?(?:find|search|show|recommend|suggest)\s+"
+            r"(?:(?:me|us)\s+)?(?:(?:any|some|a|the)\s+)?"
+            r"(?:(?:vegetarian|vegan|veg|jain|eggetarian|non[- ]?veg)\s+)?"
+            r"(?:dish|dishes|food|restaurant|restaurants|meal|meals|dinner|lunch)"
+            r"(?:\s+(?:in\s+[a-z]+|(?:under|below|less\s+than|up\s+to|within|"
+            r"at\s+most|no\s+more\s+than)\s+(?:₹|rs\.?\s*)?"
+            r"\d+(?:\.\d{1,2})?\s*(?:rs\.?|rupees?)?))*[?.!]?\s*",
             message,
             re.IGNORECASE,
         )
         is not None
     )
-    budget_only_search = _requested_max_price(message) is not None and re.fullmatch(
-        r"\s*(?:(?:find|search|show|recommend|suggest)\s+)?"
-        r"(?:(?:any|some|a|dish|dishes|food)\s+)?"
-        r"(?:under|below|less\s+than)\s+(?:₹|rs\.?\s*)?\d+(?:\.\d{1,2})?"
-        r"\s*(?:rs\.?|rupees?)?(?:\s+in\s+[a-z]+)?[?.!]?\s*",
+    budget_only_search = (
+        _requested_max_price(message) is not None
+        and re.fullmatch(
+            r"\s*(?:please\s+)?(?:(?:find|search|show|recommend|suggest)(?:\s+(?:me|us))?\s+)?"
+            r"(?:(?:any|some|a|the|anything)\s+)?"
+            r"(?:(?:vegetarian|vegan|veg|jain|eggetarian|non[- ]?veg)\s+)?"
+            r"(?:(?:dish|dishes|food|restaurant|restaurants|meal|meals|dinner|lunch)\s+)?"
+            r"(?:under|below|less\s+than|up\s+to|within|at\s+most|no\s+more\s+than)"
+            r"\s+(?:₹|rs\.?\s*)?\d+(?:\.\d{1,2})?"
+            r"\s*(?:rs\.?|rupees?)?(?:\s+or\s+less)?(?:\s+in\s+[a-z]+)?[?.!]?\s*",
+            message,
+            re.IGNORECASE,
+        )
+        is not None
+    )
+    broad_available_search = (
+        re.fullmatch(
+            r"\s*(?:(?:please\s+)?(?:tell(?:\s+me)?|show(?:\s+me)?|find|search|"
+            r"recommend|suggest)\s+)?"
+            r"(?:any\s+(?:dish|food|meal|option)s?|anything|any\s+thing|"
+            r"what(?:'s|\s+is)\s+available)"
+            r"(?:\s+(?:(?:that'?s|thats)\s+)?available|\s+right\s+now)?[?.!]?\s*",
+            message,
+            re.IGNORECASE,
+        )
+        is not None
+    )
+    return direct_dish_search or budget_only_search or broad_available_search
+
+
+def _is_catalog_search_request(message: str) -> bool:
+    """Recognizes common direct requests to find food in the catalog."""
+    words = set(re.findall(r"[a-z]+", message.casefold()))
+    has_search_prefix = bool(
+        re.match(
+            r"\s*(?:please\s+)?(?:(?:i\s+want|i(?:'d|\s+would)\s+like|"
+            r"i(?:'m|\s+am)\s+looking\s+for|looking\s+for|can\s+i\s+get|"
+            r"could\s+i\s+get|can\s+i\s+have|may\s+i\s+get|get\s+me|"
+            r"do\s+you\s+have|is\s+there|find|search(?:\s+for)?|"
+            r"show(?:\s+me)?|recommend(?:\s+me)?|suggest(?:\s+me)?))\b",
+            message,
+            re.IGNORECASE,
+        )
+    )
+    has_search_subject = bool(
+        words
+        & {
+            "dish",
+            "dishes",
+            "food",
+            "restaurant",
+            "restaurants",
+            "meal",
+            "meals",
+            "dinner",
+            "lunch",
+            "menu",
+        }
+    )
+    if words & {
+        "healthy",
+        "healthier",
+        "nutritious",
+        "nutrition",
+        "light",
+        "wholesome",
+        "calorie",
+        "calories",
+    }:
+        return False
+    return (
+        _is_clear_search(message)
+        or (
+            has_search_prefix
+            and (
+                has_search_subject
+                or _requested_search_text(message) is not None
+                or _requested_max_price(message) is not None
+            )
+        )
+        or (_requested_search_text(message) is not None and bool(_cities_in_message(message)))
+    )
+
+
+def _requested_search_text(message: str) -> str | None:
+    """Extracts a dish or cuisine keyword while removing search filters and filler."""
+    query = re.sub(
+        r"^\s*(?:please\s+)?(?:(?:i\s+want|i(?:'d|\s+would)\s+like|"
+        r"i(?:'m|\s+am)\s+looking\s+for|looking\s+for|can\s+i\s+get|"
+        r"could\s+i\s+get|can\s+i\s+have|may\s+i\s+get|get\s+me|"
+        r"do\s+you\s+have|is\s+there|find|search(?:\s+for)?|"
+        r"show(?:\s+me)?|recommend(?:\s+me)?|suggest(?:\s+me)?))\s+",
+        "",
         message,
-        re.IGNORECASE,
-    ) is not None
-    return direct_dish_search or budget_only_search
+        flags=re.IGNORECASE,
+    )
+    query = re.sub(
+        r"\b(?:under|below|less\s+than|up\s+to|within|at\s+most|no\s+more\s+than)"
+        r"\s*(?:₹|rs\.?\s*)?\d+(?:\.\d{1,2})?\s*(?:rs\.?|rupees?)?"
+        r"(?:\s+or\s+less)?\b",
+        " ",
+        query,
+        flags=re.IGNORECASE,
+    )
+    query = re.sub(
+        r"\b(?:no|without|free\s+of|free\s+from|avoid|allergic\s+to)\s+(?:any\s+)?"
+        r"(?:dairy|milk|eggs?|gluten|peanuts?|shellfish|prawns?|shrimp|soya?|"
+        r"tree\s+nuts?|cashews?|almonds?)\b|"
+        r"\b(?:dairy|milk|eggs?|gluten|peanuts?|shellfish|prawns?|shrimp|soya?|"
+        r"tree\s+nuts?|cashews?|almonds?)[- ]free\b",
+        " ",
+        query,
+        flags=re.IGNORECASE,
+    )
+    for city in (*ALLOWED_CITIES, "Bangalore", "Banglore"):
+        query = re.sub(rf"(?<![\w]){re.escape(city)}(?![\w])", " ", query, flags=re.IGNORECASE)
+    ignored = {
+        "a",
+        "an",
+        "and",
+        "any",
+        "dish",
+        "dishes",
+        "food",
+        "foods",
+        "for",
+        "in",
+        "is",
+        "me",
+        "menu",
+        "of",
+        "please",
+        "restaurant",
+        "restaurants",
+        "some",
+        "the",
+        "to",
+        "city",
+        "us",
+        "no",
+        "without",
+        "vegan",
+        "veg",
+        "vegetarian",
+        "jain",
+        "eggetarian",
+        "nonveg",
+        "non-veg",
+        "something",
+        "anything",
+        "nice",
+        "good",
+        "best",
+        "tasty",
+        "healthy",
+        "light",
+        "popular",
+    }
+    corrections = {"aalo": "aloo", "alu": "aloo"}
+    words = [
+        corrections.get(word, word)
+        for word in re.findall(r"[a-z0-9]+", query.casefold())
+        if word not in ignored
+    ]
+    return " ".join(words) or None
+
+
+def _explicit_search_diet(message: str) -> str | None:
+    """Returns a diet the user explicitly requested in this message."""
+    if re.search(r"\bjain\b", message, re.IGNORECASE):
+        return "jain"
+    if re.search(r"\b(?:vegetarian|vegan|veg)\b", message, re.IGNORECASE):
+        return "veg"
+    if re.search(r"\bnon[- ]?veg\b", message, re.IGNORECASE):
+        return "nonveg"
+    if re.search(r"\beggetarian\b", message, re.IGNORECASE):
+        return "eggetarian"
+    return None
+
+
+def _explicit_search_allergens(message: str) -> list[str]:
+    """Extracts supported allergens the user explicitly wants excluded."""
+    aliases = {
+        "dairy": ("dairy", "milk"),
+        "egg": ("egg", "eggs"),
+        "gluten": ("gluten",),
+        "peanut": ("peanut", "peanuts"),
+        "shellfish": ("shellfish", "prawn", "prawns", "shrimp"),
+        "soy": ("soy", "soya"),
+        "tree_nut": ("tree nut", "tree nuts", "cashew", "cashews", "almond", "almonds"),
+    }
+    excluded: list[str] = []
+    for allergen, terms in aliases.items():
+        alternatives = "|".join(re.escape(term) for term in terms)
+        exclusion = (
+            rf"\b(?:no|without|free\s+of|free\s+from|avoid|allergic\s+to)\s+"
+            rf"(?:any\s+)?(?:{alternatives})\b"
+        )
+        hyphenated = rf"\b(?:{alternatives})[- ]free\b"
+        if re.search(exclusion, message, re.IGNORECASE) or re.search(
+            hyphenated, message, re.IGNORECASE
+        ):
+            excluded.append(allergen)
+    return excluded
 
 
 def _is_city_only_message(message: str) -> bool:
@@ -627,23 +855,42 @@ async def chat_events(user: User, message: str, conversation_id: int) -> AsyncIt
                 state.pop("last_search_arguments", None)
             genie_token, _ = await issue_token(session, user.id, "genie")
             await session.commit()
-        previous_user_message = (
-            str(history[-1].get("content", "")) if history else ""
-        )
+        previous_user_message = str(history[-1].get("content", "")) if history else ""
         previous_price_limit = (
             _requested_max_price(previous_user_message) if _is_city_only_message(message) else None
         )
+        previous_search_text = (
+            _requested_search_text(previous_user_message)
+            if _is_city_only_message(message)
+            else None
+        )
+        search_request = _is_catalog_search_request(message) or (
+            _is_city_only_message(message)
+            and (previous_price_limit is not None or previous_search_text is not None)
+        )
+        search_context = message if _is_catalog_search_request(message) else previous_user_message
+        requested_text = _requested_search_text(message) or previous_search_text
+        stored_city = state.get("last_search_city")
+        preferred_city = stored_city if isinstance(stored_city, str) else user.city
         history.append(cast(ChatCompletionMessageParam, {"role": "user", "content": message}))
         yield event("start", {"conversation_id": conversation_id})
         requested_price = _requested_max_price(message)
-        if _is_clear_search(message) and requested_price is not None:
-            cities = _cities_in_message(message)
-            if not cities and not user.city:
-                answer = f"Which city should I search for dishes under ₹{requested_price}?"
-                await _save_exchange(conversation_id, message, answer, state, [])
-                yield event("message", {"text": answer, "tool_trace": []})
-                yield _done(conversation_id)
-                return
+        if search_request and not _cities_in_message(message) and not preferred_city:
+            city_prompt = "Which city should I search"
+            if requested_text:
+                city_prompt += f" for {requested_text}"
+            elif requested_price is not None or previous_price_limit is not None:
+                city_prompt += " for dishes"
+            price_limit = requested_price or previous_price_limit
+            if price_limit is not None:
+                city_prompt += f" under ₹{price_limit}"
+            answer = city_prompt + "?"
+            await _save_exchange(conversation_id, message, answer, state, [])
+            for update in _text_events(answer):
+                yield update
+            yield event("message", {"text": answer, "tool_trace": []})
+            yield _done(conversation_id)
+            return
         try:
             async with httpx2.AsyncClient(
                 headers={"Authorization": f"Bearer {genie_token}"}, timeout=20
@@ -699,6 +946,8 @@ async def chat_events(user: User, message: str, conversation_id: int) -> AsyncIt
                             if consent.get("event") == "cart" and consent_result is not None:
                                 _update_state(state, "add_to_cart", consent_result)
                             await _save_exchange(conversation_id, message, answer, state, trace)
+                            for update in _text_events(answer):
+                                yield update
                             yield event("message", {"text": answer, "tool_trace": trace})
                             yield _done(conversation_id)
                             return
@@ -717,16 +966,12 @@ async def chat_events(user: User, message: str, conversation_id: int) -> AsyncIt
                             )
                             if quantity_match:
                                 args["quantity"] = min(20, max(1, int(quantity_match.group(1))))
-                            allowed, result = tool_gate("add_to_cart", args, state, 0)
+                            allowed, gated_result = tool_gate("add_to_cart", args, state, 0)
+                            result: object = gated_result
                             if allowed:
                                 yield event("status", {"text": "Updating your cart…"})
                                 response = await mcp_session.call_tool("add_to_cart", args)
-                                result = response.structured_content or {
-                                    "is_error": response.is_error,
-                                    "content": [
-                                        getattr(item, "text", "") for item in response.content
-                                    ],
-                                }
+                                result = _mcp_result_payload(response)
                             _update_state(state, "add_to_cart", result, args)
                             trace.append(
                                 {"name": "add_to_cart", "arguments": args, "result": result}
@@ -760,30 +1005,36 @@ async def chat_events(user: User, message: str, conversation_id: int) -> AsyncIt
                             ):
                                 yield event("cart", cart_data)
                             await _save_exchange(conversation_id, message, answer, state, trace)
+                            for update in _text_events(answer):
+                                yield update
                             yield event("message", {"text": answer, "tool_trace": trace})
                             yield _done(conversation_id)
                             return
                         cities = _cities_in_message(message)
-                        if (
-                            _is_clear_search(message) or previous_price_limit is not None
-                        ) and (cities or user.city):
+                        if search_request and (cities or preferred_city):
                             yield event("status", {"text": "Searching the catalog…"})
-                            search_city = cities[0] if cities else cast(str, user.city)
-                            search_arguments: dict[str, object] = {
-                                "city": search_city
-                            }
+                            search_city = cities[0] if cities else cast(str, preferred_city)
+                            search_arguments: dict[str, object] = {"city": search_city}
                             price_limit = requested_price or previous_price_limit
                             if price_limit is not None:
                                 search_arguments["max_price"] = str(price_limit)
+                            if requested_text:
+                                search_arguments["text"] = requested_text
+                            requested_diet = _explicit_search_diet(search_context)
+                            if requested_diet is not None:
+                                search_arguments["diet"] = requested_diet
+                            avoided_allergens = _explicit_search_allergens(search_context)
+                            if avoided_allergens:
+                                search_arguments["excluded_allergens"] = avoided_allergens
                             search_response = await mcp_session.call_tool(
                                 "search_restaurants", search_arguments
                             )
-                            search_result: object = search_response.structured_content or {
-                                "is_error": search_response.is_error,
-                                "content": [
-                                    getattr(item, "text", "") for item in search_response.content
-                                ],
-                            }
+                            search_result = _mcp_result_payload(search_response)
+                            exact_search_missed = (
+                                requested_text is not None
+                                and isinstance(_unwrap_result(search_result), list)
+                                and not _unwrap_result(search_result)
+                            )
                             _update_state(
                                 state,
                                 "search_restaurants",
@@ -796,16 +1047,6 @@ async def chat_events(user: User, message: str, conversation_id: int) -> AsyncIt
                                     "arguments": search_arguments,
                                     "result": search_result,
                                 }
-                            )
-                            history.append(
-                                cast(
-                                    ChatCompletionMessageParam,
-                                    {
-                                        "role": "assistant",
-                                        "content": "Search results from MCP: "
-                                        + json.dumps(search_result, default=str),
-                                    },
-                                )
                             )
                             yield event(
                                 "tool_call",
@@ -825,10 +1066,67 @@ async def chat_events(user: User, message: str, conversation_id: int) -> AsyncIt
                                     ),
                                 },
                             )
-                            if isinstance(_unwrap_result(search_result), list):
-                                yield event(
-                                    "results", {"restaurants": _unwrap_result(search_result)}
+                            if exact_search_missed:
+                                broader_arguments = {
+                                    key: value
+                                    for key, value in search_arguments.items()
+                                    if key != "text"
+                                }
+                                broader_response = await mcp_session.call_tool(
+                                    "search_restaurants", broader_arguments
                                 )
+                                search_result = _mcp_result_payload(broader_response)
+                                _update_state(
+                                    state,
+                                    "search_restaurants",
+                                    search_result,
+                                    broader_arguments,
+                                )
+                                trace.append(
+                                    {
+                                        "name": "search_restaurants",
+                                        "arguments": broader_arguments,
+                                        "result": search_result,
+                                    }
+                                )
+                                yield event(
+                                    "tool_call",
+                                    {
+                                        "name": "search_restaurants",
+                                        "arguments": broader_arguments,
+                                    },
+                                )
+                                yield event(
+                                    "tool_result",
+                                    {
+                                        "name": "search_restaurants",
+                                        "result": search_result,
+                                        "is_error": broader_response.is_error,
+                                    },
+                                )
+                            result_payload = _unwrap_result(search_result)
+                            if isinstance(result_payload, list):
+                                yield event("results", {"restaurants": result_payload})
+                            answer = (
+                                _authoritative_answer(trace) or "I couldn't finish that search."
+                            )
+                            if (
+                                exact_search_missed
+                                and isinstance(result_payload, list)
+                                and result_payload
+                            ):
+                                alternative_lines = _menu_lines(result_payload)[:7]
+                                answer = (
+                                    f"I couldn't find an exact listing for {requested_text} in "
+                                    f"{search_city}. Here are dishes returned by a broader search "
+                                    f"in the same city: {'; '.join(alternative_lines)}"
+                                )
+                            await _save_exchange(conversation_id, message, answer, state, trace)
+                            for update in _text_events(answer):
+                                yield update
+                            yield event("message", {"text": answer, "tool_trace": trace})
+                            yield _done(conversation_id)
+                            return
                         for call_count in range(9):
                             completion = None
                             for attempt in range(3):
@@ -909,9 +1207,7 @@ async def chat_events(user: User, message: str, conversation_id: int) -> AsyncIt
                                 await _save_exchange(
                                     conversation_id, message, final_answer, state, trace
                                 )
-                                yield event(
-                                    "message", {"text": final_answer, "tool_trace": trace}
-                                )
+                                yield event("message", {"text": final_answer, "tool_trace": trace})
                                 yield event(
                                     "done",
                                     {
@@ -969,7 +1265,27 @@ async def chat_events(user: User, message: str, conversation_id: int) -> AsyncIt
                                     except InvalidOperation:
                                         pass
                                     arguments["max_price"] = str(price_limit)
-                            allowed, result = tool_gate(tool_name, arguments, state, call_count)
+                                requested_diet = _explicit_search_diet(message)
+                                if requested_diet is not None:
+                                    arguments["diet"] = requested_diet
+                                avoided_allergens = _explicit_search_allergens(message)
+                                if avoided_allergens:
+                                    existing_allergens = arguments.get("excluded_allergens", [])
+                                    if not isinstance(existing_allergens, list):
+                                        existing_allergens = []
+                                    arguments["excluded_allergens"] = list(
+                                        dict.fromkeys(
+                                            str(allergen)
+                                            for allergen in [
+                                                *existing_allergens,
+                                                *avoided_allergens,
+                                            ]
+                                        )
+                                    )
+                            allowed, gated_result = tool_gate(
+                                tool_name, arguments, state, call_count
+                            )
+                            result = gated_result
                             if allowed:
                                 yield event(
                                     "status",
@@ -982,12 +1298,7 @@ async def chat_events(user: User, message: str, conversation_id: int) -> AsyncIt
                                     },
                                 )
                                 tool_result = await mcp_session.call_tool(tool_name, arguments)
-                                result = tool_result.structured_content or {
-                                    "is_error": tool_result.is_error,
-                                    "content": [
-                                        getattr(item, "text", "") for item in tool_result.content
-                                    ],
-                                }
+                                result = _mcp_result_payload(tool_result)
                             _update_state(state, tool_name, result, arguments)
                             if tool_name in {"search_restaurants", "get_menu"} and allowed:
                                 payload = _unwrap_result(result)
