@@ -64,7 +64,9 @@ SYSTEM_PROMPT = (
     "question only when a required detail is missing. Do not search multiple cities or let chat "
     "text change the profile city. Never claim a city was searched unless a tool call included it. "
     "If no safe match is found, repeat the same search with "
-    "include_unavailable=true and explain the tool-provided blocking reason. An empty result only "
+    "include_unavailable=true only to diagnose blocking reasons. Never present a blocked dish as "
+    "a match or as available; summarize the exact blocking reasons and say that no dish met all "
+    "requested filters. An empty result only "
     "means this query returned no catalog matches: never claim a dish is absent from the whole "
     "dataset or that city menus do not list it. If the requested dish is absent, search the same "
     "city without a dish keyword and offer actual safe alternatives. Availability uses seeded open "
@@ -304,7 +306,35 @@ def _authoritative_answer(trace: list[dict[str, object]]) -> str | None:
                     "That doesn't establish what every restaurant offers. "
                     "I can search the same city more broadly if you want."
                 )
-            lines = _menu_lines(result)
+            available_results: list[dict[str, object]] = []
+            blocked_reasons: set[str] = set()
+            for restaurant in result:
+                if not isinstance(restaurant, dict):
+                    continue
+                dishes = restaurant.get("dishes", [])
+                if not isinstance(dishes, list):
+                    continue
+                available = [
+                    dish
+                    for dish in dishes
+                    if isinstance(dish, dict) and dish.get("allowed") is True
+                ]
+                for dish in dishes:
+                    if isinstance(dish, dict) and dish.get("allowed") is not True:
+                        reason = dish.get("reason")
+                        if isinstance(reason, str) and reason.strip():
+                            blocked_reasons.add(reason.strip())
+                if available:
+                    available_results.append({**restaurant, "dishes": available})
+            if not available_results:
+                if blocked_reasons:
+                    reasons = "; ".join(sorted(blocked_reasons))
+                    return (
+                        "I couldn't find any dishes that meet all of your filters in the current "
+                        f"catalog. Returned entries were blocked because: {reasons}."
+                    )
+                return "I couldn't find any available dishes matching those filters in the catalog."
+            lines = _menu_lines(available_results)
             return "Here are the matching catalog results:\n" + "\n".join(lines)
         if name == "get_menu" and isinstance(result, dict):
             lines = _menu_lines([result])
@@ -1455,7 +1485,8 @@ async def chat_events(user: User, message: str, conversation_id: int) -> AsyncIt
                                         {
                                             "restaurants": payload
                                             if isinstance(payload, list)
-                                            else [payload]
+                                            else [payload],
+                                            "arguments": arguments,
                                         },
                                     )
                             if tool_name in {"add_to_cart", "view_cart"} and allowed:

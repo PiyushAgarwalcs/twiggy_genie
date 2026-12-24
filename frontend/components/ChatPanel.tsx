@@ -12,6 +12,9 @@ import {
 function resultsFromTrace(message: ChatMessage, city: string, diet: Diet): RestaurantResult[] {
   for (const call of [...(message.tool_trace ?? [])].reverse()) {
     if (call.name !== "search_restaurants" && call.name !== "get_menu") continue;
+    const arguments_ = call.arguments && typeof call.arguments === "object"
+      ? call.arguments as Record<string, unknown>
+      : {};
     const raw = call.result as { result?: unknown } | undefined;
     const result = raw && !Array.isArray(raw) && "result" in raw ? raw.result : raw;
     const restaurants = Array.isArray(result)
@@ -19,21 +22,52 @@ function resultsFromTrace(message: ChatMessage, city: string, diet: Diet): Resta
       : result && typeof result === "object" && "dishes" in result
         ? [result as RestaurantResult]
         : [];
-    const allowedTypes = diet === "veg" || diet === "jain"
+    const requestedDiet = typeof arguments_.diet === "string" ? arguments_.diet : diet;
+    const effectiveDiet = diet === "jain" || requestedDiet === "jain"
+      ? "jain"
+      : diet === "veg" || requestedDiet === "veg"
+        ? "veg"
+        : diet === "eggetarian" || requestedDiet === "eggetarian"
+          ? "eggetarian"
+          : "nonveg";
+    const allowedTypes = effectiveDiet === "veg" || effectiveDiet === "jain"
       ? ["veg"]
-      : diet === "eggetarian" ? ["veg", "egg"] : ["veg", "egg", "nonveg"];
+      : effectiveDiet === "eggetarian" ? ["veg", "egg"] : ["veg", "egg", "nonveg"];
+    const maxPrice = arguments_.max_price === null || arguments_.max_price === undefined
+      ? null
+      : Number(arguments_.max_price);
     return restaurants
       .filter((restaurant) => restaurant.city === city)
       .map((restaurant) => ({
         ...restaurant,
         dishes: restaurant.dishes.filter((dish) =>
-          allowedTypes.includes(dish.veg_type)
-          && (diet !== "jain" || dish.jain_friendly),
+          dish.allowed === true
+          && allowedTypes.includes(dish.veg_type)
+          && (effectiveDiet !== "jain" || dish.jain_friendly)
+          && (maxPrice === null || !Number.isFinite(maxPrice) || Number(dish.price) <= maxPrice),
         ),
       }))
       .filter((restaurant) => restaurant.dishes.length > 0);
   }
   return [];
+}
+
+function catalogResultIsStale(message: ChatMessage, city: string, diet: Diet): boolean {
+  for (const call of [...(message.tool_trace ?? [])].reverse()) {
+    if (call.name !== "search_restaurants" && call.name !== "get_menu") continue;
+    const arguments_ = call.arguments && typeof call.arguments === "object"
+      ? call.arguments as Record<string, unknown>
+      : {};
+    if (typeof arguments_.city === "string" && arguments_.city !== city) return true;
+    const requestedDiet = arguments_.diet;
+    if (typeof requestedDiet === "string") {
+      if (diet === "jain" && requestedDiet !== "jain") return true;
+      if (diet === "veg" && requestedDiet !== "veg" && requestedDiet !== "jain") return true;
+      if (diet === "eggetarian" && !["veg", "jain", "eggetarian"].includes(requestedDiet)) return true;
+    }
+    return false;
+  }
+  return false;
 }
 
 function catalogResultHasItems(message: ChatMessage): boolean {
@@ -166,7 +200,7 @@ export function ChatPanel({ cart, cartPending, city, diet, onCartItem, onCartCha
         if (type === "message") updateLast((m) => ({ ...m, content: String(data.text ?? ""),
           tool_trace: Array.isArray(data.tool_trace) ? data.tool_trace as ChatMessage["tool_trace"] : [] }));
         if (type === "results") updateLast((m) => ({ ...m, tool_trace: [
-          { name: "search_restaurants", result: data.restaurants },
+          { name: "search_restaurants", arguments: data.arguments, result: data.restaurants },
         ] }));
         if (type === "status") setStatus(String(data.text ?? "Thinking…"));
         if (type === "done" && typeof data.model === "string") setModel(data.model);
@@ -247,7 +281,9 @@ export function ChatPanel({ cart, cartPending, city, diet, onCartItem, onCartCha
             </div>
           ) : messages.map((message, index) => {
             const results = resultsFromTrace(message, city, diet);
-            const hiddenByPreferences = results.length === 0 && catalogResultHasItems(message);
+            const hiddenByPreferences = results.length === 0
+              && catalogResultHasItems(message)
+              && catalogResultIsStale(message, city, diet);
             return <article className={`chat-bubble ${message.role}`} key={index}>
               <span className="message-author">{message.role === "user" ? "You" : "Genie"}</span>
               {message.content && <p>{results.length
@@ -257,9 +293,6 @@ export function ChatPanel({ cart, cartPending, city, diet, onCartItem, onCartCha
                   : message.content}</p>}
               {results.length > 0 && <DishCards restaurants={results} cart={cart} pending={cartPending}
                 onAdd={(id) => void onCartItem(id, "set")} onRemove={(id) => void onCartItem(id, "remove")} />}
-              {message.role === "assistant" && message.tool_trace?.length ? <details className="tool-trace">
-                <summary>Checked {message.tool_trace.map((call) => call.name.replaceAll("_", " ")).join(" · ")}</summary>
-              </details> : null}
             </article>;
           })}
           {busy && <p className="typing-state" role="status">{status || "Genie is working…"}</p>}
