@@ -255,6 +255,41 @@ def test_city_reply_continues_a_location_clarification() -> None:
 
 
 @pytest.mark.parametrize(
+    ("message", "expected_text"),
+    [
+        ("what's available in Chennai?", None),
+        ("anything available in Chennai", None),
+        ("find restaurants serving dosa in Chennai", "dosa"),
+        ("I want dosa that is currently available in Chennai", "dosa"),
+        ("what veg food can I get for less than Rs 100 in Chennai?", None),
+    ],
+)
+def test_common_search_wording_is_filtered_before_catalog_search(
+    message: str, expected_text: str | None
+) -> None:
+    """Removes question filler and keeps the actual dish keyword and price constraint."""
+    assert _is_catalog_search_request(message)
+    assert _requested_search_text(message) == expected_text
+
+
+def test_budget_miss_reply_is_plain_and_actionable() -> None:
+    """Explains a strict price miss and offers a concrete next action without filler."""
+    answer = _authoritative_answer(
+        [
+            {
+                "name": "search_restaurants",
+                "arguments": {"city": "Chennai", "max_price": "100"},
+                "result": [],
+            }
+        ]
+    )
+    assert answer == (
+        "I couldn't find a dish priced at or below ₹100 in Chennai in the catalog I searched. "
+        "Would you like me to try a higher limit in the same city?"
+    )
+
+
+@pytest.mark.parametrize(
     ("message", "expected"),
     [
         ("I want aloo paratha in Chennai", "aloo paratha"),
@@ -323,8 +358,8 @@ def test_empty_budget_search_explains_only_the_returned_catalog_scope() -> None:
         ]
     )
     assert answer is not None
-    assert "at or below ₹100" in answer
-    assert "these results only" in answer
+    assert "priced at or below ₹100" in answer
+    assert "in the catalog I searched" in answer
     assert "higher limit" in answer
     assert "restaurants offer" not in answer
 

@@ -276,9 +276,9 @@ def _authoritative_answer(trace: list[dict[str, object]]) -> str | None:
                 price = arguments.get("max_price") if isinstance(arguments, dict) else None
                 if price is not None:
                     return (
-                        f"The catalog returned no dishes{item}{scope} at or below "
-                        f"{_money(price)} for this search. That describes these results only. "
-                        "I can search the same city with a higher limit if you want."
+                        f"I couldn't find a dish priced at or below {_money(price)}{scope} "
+                        "in the catalog I searched. Would you like me to try a higher limit "
+                        "in the same city?"
                     )
                 return (
                     f"The catalog returned no matching menu listing{item}{scope} for this search. "
@@ -552,13 +552,28 @@ def _is_clear_search(message: str) -> bool:
             r"recommend|suggest)\s+)?"
             r"(?:any\s+(?:dish|food|meal|option)s?|anything|any\s+thing|"
             r"what(?:'s|\s+is)\s+available)"
-            r"(?:\s+(?:(?:that'?s|thats)\s+)?available|\s+right\s+now)?[?.!]?\s*",
+            r"(?:\s+(?:(?:that'?s|thats)\s+)?available|\s+right\s+now)?"
+            r"(?:\s+in\s+[a-z]+)?[?.!]?\s*",
             message,
             re.IGNORECASE,
         )
         is not None
     )
-    return direct_dish_search or budget_only_search or broad_available_search
+    natural_budget_question = (
+        _requested_max_price(message) is not None
+        and re.search(
+            r"\b(?:what|which)\b.*\b(?:can|could)\s+i\s+(?:get|have|order)\b",
+            message,
+            re.IGNORECASE,
+        )
+        is not None
+    )
+    return (
+        direct_dish_search
+        or budget_only_search
+        or broad_available_search
+        or natural_budget_question
+    )
 
 
 def _is_catalog_search_request(message: str) -> bool:
@@ -628,6 +643,21 @@ def _requested_search_text(message: str) -> str | None:
         flags=re.IGNORECASE,
     )
     query = re.sub(
+        r"^\s*(?:what(?:'s|\s+is)\s+available|anything\s+available|"
+        r"what\s+(?:veg(?:etarian)?\s+)?(?:food|dishes?|meals?)\s+"
+        r"(?:can\s+i\s+get|could\s+i\s+get|can\s+i\s+have|could\s+i\s+have))\s*",
+        " ",
+        query,
+        flags=re.IGNORECASE,
+    )
+    query = re.sub(
+        r"\bthat\s+is\s+(?:currently\s+)?available\b|"
+        r"\bthat'?s\s+(?:currently\s+)?available\b",
+        " ",
+        query,
+        flags=re.IGNORECASE,
+    )
+    query = re.sub(
         r"\b(?:under|below|less\s+than|up\s+to|within|at\s+most|no\s+more\s+than)"
         r"\s*(?:₹|rs\.?\s*)?\d+(?:\.\d{1,2})?\s*(?:rs\.?|rupees?)?"
         r"(?:\s+or\s+less)?\b",
@@ -684,10 +714,25 @@ def _requested_search_text(message: str) -> str | None:
         "nice",
         "good",
         "best",
+        "can",
+        "could",
+        "get",
+        "have",
+        "currently",
+        "now",
+        "open",
+        "serving",
+        "available",
+        "what",
+        "which",
         "tasty",
         "healthy",
         "light",
         "popular",
+        "cheap",
+        "affordable",
+        "budget",
+        "friendly",
     }
     corrections = {"aalo": "aloo", "alu": "aloo"}
     words = [
