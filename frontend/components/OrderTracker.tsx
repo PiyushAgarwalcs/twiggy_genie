@@ -61,14 +61,17 @@ export function OrderTracker() {
         </p>
       ) : (
         <>
-          <p className="tracker-status">
-            {labels[order.status] ?? order.status}
-          </p>
+          <div className="tracker-summary">
+            <p className="tracker-status">{labels[order.status] ?? order.status}</p>
+            {order.eta_minutes !== undefined && order.eta_minutes !== null && order.status !== "DELIVERED" && order.status !== "CANCELLED" && (
+              <span className="tracker-eta">About {order.eta_minutes} min</span>
+            )}
+          </div>
           {order.status === "CANCELLED" ? (
             <p className="field-hint">This order was cancelled.</p>
           ) : (
-            <ol className="status-track">
-              {statuses.map((status) => (
+            <ol className="status-track" aria-label="Order progress">
+              {statuses.map((status, index) => (
                 <li
                   className={
                     statuses.indexOf(order.status) >= statuses.indexOf(status)
@@ -76,19 +79,19 @@ export function OrderTracker() {
                       : ""
                   }
                   key={status}
+                  aria-current={order.status === status ? "step" : undefined}
                 >
                   <span aria-hidden="true" />
-                  {labels[status]}
+                  <span className="status-label">{labels[status]}</span>
+                  {index === statuses.indexOf(order.status) && <span className="current-status-label">Current</span>}
                 </li>
               ))}
             </ol>
           )}
-          <p className="field-hint">Order total ₹{order.total}</p>
-          {order.eta_minutes !== undefined && order.eta_minutes !== null && (
-            <p className="field-hint">
-              Estimated delivery: {order.eta_minutes} min
-            </p>
-          )}
+          <div className="tracker-order-detail">
+            <span>Order total</span>
+            <strong>₹{order.total}</strong>
+          </div>
         </>
       )}
     </section>

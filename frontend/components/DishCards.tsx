@@ -22,22 +22,35 @@ export function DishCards({
           const quantity = cart?.items.find((item) => item.dish_id === dish.id)?.quantity ?? 0;
           return (
             <article className="dish-card" key={dish.id}>
-              <p className="dish-restaurant">{restaurant.name} · {restaurant.city}</p>
+              <div className="dish-card-heading">
+                <p className="dish-restaurant">{restaurant.name}</p>
+                <span className="dish-location">{restaurant.city}</span>
+              </div>
               <h3>{dish.name}</h3>
               <div className="dish-tags">
-                <span>{dish.veg_type === "veg" ? "Vegetarian" : dish.veg_type}</span>
-                <span>Spice {dish.spice_level}/5</span>
+                <span className={dish.veg_type === "veg" ? "diet-tag vegetarian-tag" : "diet-tag"}>
+                  <span aria-hidden="true">{dish.veg_type === "veg" ? "●" : "◆"}</span>
+                  {dish.veg_type === "veg" ? "Vegetarian" : dish.veg_type}
+                </span>
+                <span>Spice · {dish.spice_level}/5</span>
                 {dish.jain_friendly && <span>Jain friendly</span>}
               </div>
-              {dish.allergens.length > 0 && <p className="field-hint">Allergens · {dish.allergens.join(", ")}</p>}
-              <p className="field-hint">Est. {dish.eta_minutes} min · Catalog listing</p>
-              {!dish.allowed && <p className="field-hint">Unavailable · {dish.reason}</p>}
+              <div className="dish-card-meta">
+                <span>About {dish.eta_minutes} min</span>
+                {dish.allergens.length > 0 && <span>Contains {dish.allergens.join(", ")}</span>}
+              </div>
+              {!dish.allowed && <p className="dish-unavailable">Unavailable{dish.reason ? ` · ${dish.reason}` : ""}</p>}
               <div className="dish-actions">
                 <strong>₹{dish.price}</strong>
                 {quantity > 0 ? (
-                  <button className="secondary-button" disabled={pending} onClick={() => onRemove(dish.id)} type="button">Remove</button>
+                  <div className="dish-in-cart">
+                    <span aria-label={`${quantity} in cart`}>In cart · {quantity}</span>
+                    <button className="secondary-button" disabled={pending} onClick={() => onRemove(dish.id)} type="button">Remove</button>
+                  </div>
                 ) : (
-                  <button className="primary-button" disabled={pending || !dish.allowed} onClick={() => onAdd(dish.id)} type="button">+ Add</button>
+                  <button className="primary-button" disabled={pending || !dish.allowed} onClick={() => onAdd(dish.id)} type="button">
+                    {pending ? "Updating…" : dish.allowed ? "+ Add" : "Unavailable"}
+                  </button>
                 )}
               </div>
             </article>
