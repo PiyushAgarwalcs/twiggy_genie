@@ -308,6 +308,89 @@ def test_budget_miss_reply_is_plain_and_actionable() -> None:
     )
 
 
+def test_authoritative_search_never_lists_blocked_dishes_as_matches() -> None:
+    """Keeps unavailable diagnostics out of the matching-dish list."""
+    answer = _authoritative_answer(
+        [
+            {
+                "name": "search_restaurants",
+                "arguments": {
+                    "city": "Chennai",
+                    "diet": "jain",
+                    "max_price": "200",
+                    "include_unavailable": True,
+                },
+                "result": [
+                    {
+                        "name": "Example Kitchen",
+                        "city": "Chennai",
+                        "dishes": [
+                            {
+                                "name": "Blocked Biryani",
+                                "price": "184.00",
+                                "allowed": False,
+                                "reason": "dish is not Jain-friendly",
+                            },
+                            {
+                                "name": "Open Dosa",
+                                "price": "184.00",
+                                "allowed": True,
+                            },
+                        ],
+                    }
+                ],
+            }
+        ]
+    )
+    assert answer is not None
+    assert "Open Dosa" in answer
+    assert "Blocked Biryani" not in answer
+    assert "available to add" in answer
+
+
+def test_authoritative_search_explains_blocked_only_diagnostics() -> None:
+    """Summarizes exact blocking reasons without presenting blocked dishes as matches."""
+    answer = _authoritative_answer(
+        [
+            {
+                "name": "search_restaurants",
+                "arguments": {
+                    "city": "Chennai",
+                    "diet": "jain",
+                    "max_price": "200",
+                    "include_unavailable": True,
+                },
+                "result": [
+                    {
+                        "name": "Example Kitchen",
+                        "city": "Chennai",
+                        "dishes": [
+                            {
+                                "name": "Blocked Biryani",
+                                "price": "184.00",
+                                "allowed": False,
+                                "reason": "dish is not Jain-friendly",
+                            },
+                            {
+                                "name": "Closed Rice",
+                                "price": "184.00",
+                                "allowed": False,
+                                "reason": "restaurant is closed",
+                            },
+                        ],
+                    }
+                ],
+            }
+        ]
+    )
+    assert answer is not None
+    assert "couldn't find any dishes that meet all of your filters" in answer
+    assert "dish is not Jain-friendly" in answer
+    assert "restaurant is closed" in answer
+    assert "Blocked Biryani" not in answer
+    assert "Closed Rice" not in answer
+
+
 @pytest.mark.parametrize(
     ("message", "expected"),
     [
@@ -872,7 +955,11 @@ def test_order_followup_tools_are_available_only_by_known_tool_name(tool_name: s
 def test_consent_affirmation_requires_a_plain_yes() -> None:
     """Rejects weak or mixed answers as payment approval."""
     assert is_plain_affirmation("Yes, please!")
+    assert is_plain_affirmation("Haan ji")
+    assert is_plain_affirmation("Haan order kar do")
+    assert is_plain_affirmation("Order kar do")
     assert not is_plain_affirmation("ok")
+    assert not is_plain_affirmation("haan order kar do but make it two")
     assert not is_plain_affirmation("yes but make it two")
     assert not is_plain_affirmation("yes, no onions")
 

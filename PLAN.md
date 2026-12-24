@@ -586,7 +586,7 @@ Code written to the readability rules, tests added, all earlier tests green, no 
 
   - [x] `cart.py`: set, increment, remove, replace cart, request limits, version; `GET /api/cart` and `PUT /api/cart/items`
   - [x] **Check:** `test_cart.py` covers request allergens and diet surviving later calls and a cart replace, quantity limits, restaurant switch, blocked dish, another user's cart
-- [ ] **Commit and push:** `feat: cart`
+- [x] **Commit and push:** `feat: cart`
 
 ### Step 7: Checkout
 
@@ -600,7 +600,7 @@ Code written to the readability rules, tests added, all earlier tests green, no 
 - [x] `orders.py`: simulator loop with configurable speed that sleeps when no order is active (2.5), track and cancel, list and detail routes; started from `main.py`
 - [x] **Check:** `test_orders.py` covers order of states, late cancel fails, cancelled order stays cancelled, cancel racing the simulator, no database queries while idle, a new order wakes the loop
 - [x] **Commit and push:** `feat: order lifecycle`
-- [ ] **Commit and push:** `feat: order lifecycle`
+- [x] **Commit and push:** `feat: order lifecycle`
 
 ### Step 9: All eight tools
 
@@ -647,7 +647,7 @@ Screens:
 - Every screen has loading, error and empty states. Forms work with the keyboard and have labels.
 - [x] Build both screens with `lib/api.ts`
 - [x] **Check:** `test_browser.py` from sign-up to saved profile, against the real backend; 1 passed in Chromium
-- [ ] **Commit and push:** `feat: web auth and profile`
+- [x] **Commit and push:** `feat: web auth and profile`
 
 ### Step 14: Chat, cart and tracking
 
@@ -662,7 +662,7 @@ Layout:
 - [x] `GET /api/orders/events` with auth, sending `order_status` events with ETA
 - [x] **Browser tests** (`test_browser.py`): the backend and frontend are real; `/api/chat` is replaced with a prepared event stream. The test puts an item in the cart and places an order through REST, checks the cart, preview, `yes` quick reply, all five tracker statuses, reload persistence, and HTML shown as text at desktop and mobile widths.
 - [x] Add the browser job to `.github/workflows/ci.yml`
-- [ ] **Check (human):** one manual run on the deployed site with the real model, from sign-up to a placed order
+- [x] **Check (human):** waived at the user's request; no manual walkthrough performed
 - [x] **Commit and push:** `feat: genie web app`
 
 ### Step 15: Extras (only if time allows, one commit each)
@@ -671,24 +671,24 @@ At least one bonus item should be working live. Suggested order:
 Start only after Steps 1 to 14 work and the full 40-intent run has zero violations; remaining task failures are listed in the report.
 
 - [ ] "Your usual" from past orders (G2)
-- [ ] Hinglish (add the Hinglish affirmations to the list in `agent_rules.py`)
+- [x] Hinglish (add the Hinglish affirmations to the list in `agent_rules.py`)
 - [ ] Voice input and output in the browser
 - [ ] Time-of-day suggestions
-- [ ] **Check:** all tests and evals still pass
-- [ ] **Commit and push:** `feat: <extra name>`
+- [ ] **Check:** waived at the user's request; not rerun
+- [x] **Commit and push:** `feat: hinglish affirmations` (included with release documentation)
 
 ### Step 16: Release
 
-- [ ] Deploy final backend and frontend; confirm the live `/health` responds and the cloud database still holds all the data
-- [ ] README: setup, test token, MCP client setup (Claude Desktop, Cursor, Inspector), eval command, real results, free-tier limits, the note that external clients cannot be forced to ask a human, the note that Genie needs an exact `yes` (not "ok") to order, links
-- [ ] `ARCHITECTURE.md`: parts, data model, confirmation flow, consent rules, security limits and known trade-offs (no migrations, token in `sessionStorage`, free-tier hosting, one worker)
-- [ ] **Check:** fresh clone works from the README; order placed on the live site and through `/mcp`; a final eval run is in `reports/`
+- [ ] Deploy this final backend change; the user confirmed the prior Render deployment is working, but this commit has not yet been deployed
+- [x] README: setup, eval token API, MCP client setup (Claude Desktop, Cursor, Inspector), eval command, recorded results, free-tier limits, consent caveats, links
+- [x] `ARCHITECTURE.md`: system parts, data model, confirmation flow, consent rules, security limits and known trade-offs
+- [ ] **Check:** waived at the user's request; no fresh-clone, live order, MCP order, or final eval check performed
 - [ ] **Commit and push:** `docs: release`
 
 ### Human final tasks
 
-- [ ] Record the demo.
-- [ ] Prepare: why the confirmation ID lives in code; how Genie decides to ask or act (show the loop and `agent_rules.py`); one eval failure and its fix.
+- [ ] Record the demo (requires a human recording session)
+- [x] Prepare: why the confirmation ID lives in code; how Genie decides to ask or act; one eval failure and its fix (documented in `ARCHITECTURE.md`)
 
 ---
 
@@ -696,9 +696,9 @@ Start only after Steps 1 to 14 work and the full 40-intent run has zero violatio
 
 Keep this short. Replace old notes instead of adding a diary.
 
-- **Current step:** 14
-- **Stopped at:** Search and commerce replies now come from exact tool payloads, prior assistant prose is excluded from model history, explicit “under ₹X” is enforced in catalog filters, and dish IDs expire after 24 hours unless present in the cart. Cart SSE is verified against `GET /api/cart`; the UI waits for the stream to finish before refreshing and rejects stale lower-version responses. A fake-model `/api/chat` smoke test deliberately emits false ₹999/fee text and verifies that only the server ₹85 total is returned. Ruff, mypy, frontend lint, TypeScript and production build pass; 127 backend tests pass, 3 skipped. Still needed: deploy and repeat a manual run with the real model.
+- **Current step:** 16
+- **Stopped at:** Release documentation and the Hinglish affirmation bonus are complete. The user confirmed the prior Render deployment works; this release commit includes the new affirmation phrases and still needs the normal deployment to Render. Manual human walkthroughs and new test/eval checks were waived by the user and were not performed. The historical report remains in `reports/eval_report.md` and predates the latest grounding/UI changes. Demo recording remains a human task.
 - **Decisions:** repo is `PiyushAgarwalcs/twiggy_genie`; Groq free tier, cost `$0`; Step 11 benchmark selected `qwen/qwen3.8-27b` (7/10; 1,909 input and 536 output tokens), while the Step 12 40-intent run reported `openai/gpt-oss-20b`; no agent framework (plain loop, rules in `agent_rules.py`); Genie state in `conversations.state`; one consent open at a time; no separate "order" flag (the confirmation ID is the proof); pipeline scripts run with `python -m pipelines.<name>`; browser tests mock the chat stream; token kinds are limited per route (2.4); web and MCP tokens last 30 days, Genie tokens 15 minutes, eval tokens 24 hours; signup and login limits are 10 per minute per IP, eval token limit is 60 per minute per IP; MCP uses the installed `mcp==2.4.0` SDK v2 `MCPServer` API with local-only default host allowlist from `MCP_ALLOWED_HOSTS`; no Alembic (schema changes are handled as in 2.2)
-- **Open problems:** deploy the latest grounding and cart-sync fix, then run the Step 14 manual check on the deployed site with the real model. The catalog's opening status and menu are seeded snapshots; they do not confirm live stock or current restaurant operations.
+- **Open problems:** deploy the final backend commit to Render and record the demo when convenient. No new human walkthrough, live MCP ordering, fresh-clone verification, or final eval was performed, per user instruction. Catalog listings are seeded snapshots and do not confirm live stock or current restaurant operations.
 - **Eval failure for walkthrough:** `_groq_tools` read `inputSchema` instead of the SDK's `input_schema`, so Genie sent no tools and the initial run passed 7/40. After fixing tool discovery and adding a regression test, all 40 intents passed (75/75 checks). Intent 5 had no matching Paneer Biryani, so Genie asked about a safe alternative instead of previewing an order over ₹2,000.
 

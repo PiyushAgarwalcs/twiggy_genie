@@ -28,7 +28,11 @@ PLAIN_AFFIRMATIONS = frozenset(
         "order it",
         "do it",
         "haan",
+        "haan ji",
         "haan kar do",
+        "haan order kar do",
+        "order kar do",
+        "haan confirm kar do",
         "kar do",
     }
 )
