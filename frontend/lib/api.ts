@@ -68,6 +68,34 @@ export type ChatMessage = {
   content: string;
   tool_trace?: Array<{ name: string; arguments?: unknown; result?: unknown }>;
 };
+export type ConversationSummary = {
+  id: number;
+  title: string;
+  created_at: string;
+  updated_at: string;
+};
+export type ConversationDetail = ConversationSummary & { messages: ChatMessage[] };
+export type DishResult = {
+  id: string;
+  restaurant_id: string;
+  name: string;
+  price: string;
+  veg_type: string;
+  jain_friendly: boolean;
+  spice_level: number;
+  allergens: string[];
+  allowed: boolean;
+  reason: string | null;
+  eta_minutes: number;
+  eta_is_estimate: boolean;
+};
+export type RestaurantResult = {
+  id: string;
+  name: string;
+  city: string;
+  cuisine: string;
+  dishes: DishResult[];
+};
 export type ChatPreview = {
   items: CartLine[];
   total: string;
@@ -191,9 +219,35 @@ export function getLatestConversation(): Promise<{
   return request("/api/conversations/latest");
 }
 
+export function listConversations(): Promise<ConversationSummary[]> {
+  return request("/api/conversations");
+}
+export function createConversation(): Promise<ConversationSummary> {
+  return request("/api/conversations", { method: "POST" });
+}
+export function getConversation(id: number): Promise<ConversationDetail> {
+  return request(`/api/conversations/${id}`);
+}
+export function clearConversation(id: number): Promise<ConversationSummary> {
+  return request(`/api/conversations/${id}/clear`, { method: "POST" });
+}
+export function deleteConversation(id: number): Promise<void> {
+  return request(`/api/conversations/${id}`, { method: "DELETE" });
+}
+export function updateCartItem(
+  dishId: string, quantity: number, mode: "set" | "increment" | "remove",
+): Promise<CartData> {
+  return request("/api/cart/items", {
+    method: "PUT",
+    body: JSON.stringify({ dish_id: dishId, quantity, mode }),
+  });
+}
+
 export async function streamChat(
   message: string,
   onEvent: (type: string, data: Record<string, unknown>) => void,
+  conversationId: number,
+  signal?: AbortSignal,
 ): Promise<void> {
   const token = getToken();
   if (!token) throw new Error("Please sign in to chat with Genie.");
@@ -204,8 +258,9 @@ export async function streamChat(
       "Content-Type": "application/json",
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ message }),
+    body: JSON.stringify({ message, conversation_id: conversationId }),
     cache: "no-store",
+    signal,
   });
   if (!response.ok || !response.body)
     throw new Error(`Chat request failed (${response.status}).`);

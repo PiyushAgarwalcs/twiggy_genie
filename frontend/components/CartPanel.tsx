@@ -6,10 +6,14 @@ export function CartPanel({
   cart,
   loading,
   error,
+  pending,
+  onChange,
 }: {
   cart: CartData | null;
   loading: boolean;
   error: string;
+  pending: boolean;
+  onChange: (id: string, mode: "set" | "remove", quantity?: number) => Promise<void>;
 }) {
   return (
     <section className="side-card" aria-label="Your cart">
@@ -33,9 +37,6 @@ export function CartPanel({
         </p>
       ) : (
         <>
-          {cart.restaurant_id && (
-            <p className="field-hint">Restaurant {cart.restaurant_id}</p>
-          )}
           <ul className="cart-lines">
             {cart.items.map((item) => (
               <li key={item.dish_id}>
@@ -44,6 +45,12 @@ export function CartPanel({
                   <small>
                     {item.quantity} × ₹{item.unit_price}
                   </small>
+                  <div className="quantity-controls">
+                    <button type="button" disabled={pending || item.quantity <= 1} aria-label={`Decrease ${item.name} quantity`} onClick={() => void onChange(item.dish_id, "set", item.quantity - 1)}>−</button>
+                    <span>{item.quantity}</span>
+                    <button type="button" disabled={pending || item.quantity >= 20} aria-label={`Increase ${item.name} quantity`} onClick={() => void onChange(item.dish_id, "set", item.quantity + 1)}>+</button>
+                    <button type="button" className="text-button" disabled={pending} onClick={() => void onChange(item.dish_id, "remove")}>Remove</button>
+                  </div>
                 </div>
                 <strong>₹{item.line_total}</strong>
               </li>

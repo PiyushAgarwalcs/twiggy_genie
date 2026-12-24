@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { CartPanel } from "@/components/CartPanel";
 import { ChatPanel } from "@/components/ChatPanel";
 import { OrderTracker } from "@/components/OrderTracker";
-import { CartData, clearToken, getCart, getToken } from "@/lib/api";
+import { CartData, clearToken, getCart, getToken, updateCartItem } from "@/lib/api";
 
 export default function Home() {
   const router = useRouter();
@@ -15,6 +15,8 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [tab, setTab] = useState<"chat" | "cart">("chat");
+  const [cartPending, setCartPending] = useState(false);
+  const mutation = useRef(false);
   const refreshCart = useCallback(async () => {
     try {
       const refreshed = await getCart();
@@ -32,6 +34,21 @@ export default function Home() {
       setLoading(false);
     }
   }, []);
+  async function changeCart(id: string, mode: "set" | "remove", quantity = 1) {
+    if (mutation.current) return;
+    mutation.current = true;
+    setCartPending(true);
+    setError("");
+    try {
+      const updated = await updateCartItem(id, quantity, mode);
+      setCart((current) => current && current.version > updated.version ? current : updated);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't update your cart.");
+    } finally {
+      mutation.current = false;
+      setCartPending(false);
+    }
+  }
   useEffect(() => {
     if (!getToken()) {
       router.replace("/login");
@@ -89,12 +106,12 @@ export default function Home() {
         <div
           className={`chat-column ${tab === "chat" ? "tab-visible" : "tab-hidden"}`}
         >
-          <ChatPanel onCartChange={refreshCart} />
+          <ChatPanel cart={cart} cartPending={cartPending} onCartItem={changeCart} onCartChange={refreshCart} />
         </div>
         <aside
           className={`order-column ${tab === "cart" ? "tab-visible" : "tab-hidden"}`}
         >
-          <CartPanel cart={cart} error={error} loading={loading} />
+          <CartPanel cart={cart} error={error} loading={loading} pending={cartPending} onChange={changeCart} />
           <OrderTracker />
         </aside>
       </div>

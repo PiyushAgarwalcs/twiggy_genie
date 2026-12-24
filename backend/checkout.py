@@ -36,9 +36,7 @@ def required_approvals(user: User, total: Decimal) -> list[str]:
 
 async def preview_order(session: AsyncSession, user: User) -> CheckoutPreview:
     """Rechecks the cart and creates a short-lived one-use confirmation."""
-    cart = await session.scalar(
-        select(Cart).where(Cart.user_id == user.id).with_for_update()
-    )
+    cart = await session.scalar(select(Cart).where(Cart.user_id == user.id).with_for_update())
     if cart is None:
         raise ValueError("Cart is empty")
     rows = await load_cart_items(session, cart.id)
@@ -83,9 +81,7 @@ async def place_order(
     budget_override_confirmed: bool,
 ) -> OrderResponse:
     """Atomically consumes a confirmation, rechecks rules, and stores an order."""
-    cart = await session.scalar(
-        select(Cart).where(Cart.user_id == user.id).with_for_update()
-    )
+    cart = await session.scalar(select(Cart).where(Cart.user_id == user.id).with_for_update())
     confirmation = await session.scalar(
         select(Confirmation).where(
             Confirmation.id == confirmation_id,

@@ -36,6 +36,19 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """Creates tables, cleans stale auth data, and closes resources on shutdown."""
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
+        # Extend existing installations that predate conversation metadata.
+        await connection.execute(
+            text(
+                "ALTER TABLE conversations ADD COLUMN IF NOT EXISTS title "
+                "VARCHAR(120) NOT NULL DEFAULT 'New chat'"
+            )
+        )
+        await connection.execute(
+            text(
+                "ALTER TABLE conversations ADD COLUMN IF NOT EXISTS created_at "
+                "TIMESTAMPTZ NOT NULL DEFAULT now()"
+            )
+        )
     async with SessionFactory() as session:
         await delete_expired_tokens(session)
         await delete_old_eval_users(session)

@@ -147,11 +147,24 @@ def test_chat_cart_preview_and_tracking(viewport: tuple[int, int]) -> None:
                     route.fulfill(status=200, content_type="text/event-stream", body=stream)
 
                 page.route("**/api/chat", fake_chat)
+                summary = {
+                    "id": 5,
+                    "title": "Find me something",
+                    "created_at": "2026-01-01T00:00:00+00:00",
+                    "updated_at": "2026-01-01T00:00:00+00:00",
+                }
                 page.route(
-                    "**/api/conversations/latest",
+                    "**/api/conversations",
+                    lambda route: route.fulfill(
+                        status=201 if route.request.method == "POST" else 200,
+                        json=summary if route.request.method == "POST" else [summary],
+                    ),
+                )
+                page.route(
+                    "**/api/conversations/5",
                     lambda route: route.fulfill(
                         json={
-                            "conversation_id": 5,
+                            **summary,
                             "messages": [
                                 {
                                     "role": "assistant",

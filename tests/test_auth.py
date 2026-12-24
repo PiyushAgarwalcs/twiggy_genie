@@ -150,9 +150,7 @@ def test_signup_login_and_profile_round_trip(client: TestClient) -> None:
         ("/api/auth/tokens", "post", 201),
     ],
 )
-def test_web_token_permissions(
-    client: TestClient, route: str, method: str, expected: int
-) -> None:
+def test_web_token_permissions(client: TestClient, route: str, method: str, expected: int) -> None:
     """Allows a web token to use every authentication route."""
     account = create_account(client)
     result = client.request(
@@ -257,9 +255,7 @@ def test_eval_profile_is_read_only_and_user_identity_is_isolated(client: TestCli
     assert first_profile["id"] != second_profile["id"]
     assert first_profile["city"] == "Pune"
     assert second_profile["city"] == "Delhi"
-    profile_update = client.patch(
-        "/api/users/me", headers=first_headers, json={"city": "Mumbai"}
-    )
+    profile_update = client.patch("/api/users/me", headers=first_headers, json={"city": "Mumbai"})
     assert profile_update.status_code == 403
 
 
@@ -294,9 +290,7 @@ def test_auth_routes_apply_per_ip_rate_limits(
 
 def test_eval_token_rejects_unknown_allergens_and_cities(client: TestClient) -> None:
     """Rejects profile values outside the options shown by the API."""
-    bad_allergen = client.post(
-        "/api/eval/token", json={"city": "Delhi", "allergens": ["made-up"]}
-    )
+    bad_allergen = client.post("/api/eval/token", json={"city": "Delhi", "allergens": ["made-up"]})
     bad_city = client.post("/api/eval/token", json={"city": "Somewhere"})
     assert bad_allergen.status_code == 422
     assert bad_city.status_code == 422

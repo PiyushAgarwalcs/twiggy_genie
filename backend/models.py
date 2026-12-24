@@ -33,9 +33,7 @@ class User(Base):
 
     __tablename__ = "users"
     __table_args__ = (
-        CheckConstraint(
-            "diet IN ('veg', 'eggetarian', 'nonveg', 'jain')", name="ck_user_diet"
-        ),
+        CheckConstraint("diet IN ('veg', 'eggetarian', 'nonveg', 'jain')", name="ck_user_diet"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -203,13 +201,15 @@ class OrderItem(Base):
 
 
 class Conversation(Base):
-    """Stores the latest saved conversation state for an agent user."""
+    """Stores one independent conversation and its agent state."""
 
     __tablename__ = "conversations"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(120), default="New chat", server_default="New chat")
     state: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )

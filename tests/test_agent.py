@@ -55,6 +55,7 @@ from backend.cart import add_to_cart
 from backend.catalog import search_restaurants
 from backend.config import DATABASE_URL
 from backend.database import SessionFactory
+from backend.model_stream import StreamCollector
 from backend.models import CartItem, Dish, Restaurant, User
 from backend.schemas import CartItemRequest
 
@@ -174,7 +175,7 @@ def test_system_prompt_provides_profile_preferences_without_address() -> None:
         budget=500,
         address="private street address",
     )
-    prompt = _system_prompt(cast(agent.User, user), {})
+    prompt = _system_prompt(cast(User, user), {})
     assert "city=Chennai" in prompt
     assert "diet=nonveg" in prompt
     assert 'allergens=["shellfish"]' in prompt
@@ -204,9 +205,7 @@ def test_explicit_cities_are_extracted_from_the_user_message(
     ("message", "limit"),
     [("any dish under 100", Decimal("100")), ("below ₹250", Decimal("250")), ("how much", None)],
 )
-def test_price_limit_is_extracted_from_current_message(
-    message: str, limit: Decimal | None
-) -> None:
+def test_price_limit_is_extracted_from_current_message(message: str, limit: Decimal | None) -> None:
     """Carries explicit budget wording into the catalog filter."""
     assert _requested_max_price(message) == limit
 
@@ -248,6 +247,50 @@ def test_expired_search_results_cannot_authorize_cart_add() -> None:
     assert result["code"] == "dish_not_seen"
 
 
+def test_model_stream_collector_assembles_text_and_fragmented_tool_calls() -> None:
+    """Accumulates partial arguments without executing an incomplete tool call."""
+    collector = StreamCollector()
+    first = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                delta=SimpleNamespace(
+                    content=None,
+                    tool_calls=[
+                        SimpleNamespace(
+                            index=0,
+                            id="call-1",
+                            function=SimpleNamespace(
+                                name="search_restaurants", arguments='{"city":'
+                            ),
+                        )
+                    ],
+                )
+            )
+        ]
+    )
+    second = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                delta=SimpleNamespace(
+                    content=None,
+                    tool_calls=[
+                        SimpleNamespace(
+                            index=0,
+                            id=None,
+                            function=SimpleNamespace(name=None, arguments='"Chennai"}'),
+                        )
+                    ],
+                )
+            )
+        ]
+    )
+    collector.add(first)
+    collector.add(second)
+    completion = collector.completion()
+    assert completion.choices[0].message.tool_calls[0].id == "call-1"
+    assert completion.choices[0].message.tool_calls[0].function.arguments == '{"city":"Chennai"}'
+
+
 def test_chat_search_add_sse_matches_cart_api_without_preview_claim(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -259,9 +302,7 @@ def test_chat_search_add_sse_matches_cart_api_without_preview_claim(
         "/api/eval/token",
         json={"city": "Chennai", "diet": "veg", "allergens": [], "budget": None},
     ).json()["token"]
-    user_id = client.get(
-        "/api/users/me", headers={"Authorization": f"Bearer {token}"}
-    ).json()["id"]
+    user_id = client.get("/api/users/me", headers={"Authorization": f"Bearer {token}"}).json()["id"]
 
     async def insert_catalog() -> None:
         engine = create_async_engine(DATABASE_URL, poolclass=NullPool)
@@ -327,9 +368,7 @@ def test_chat_search_add_sse_matches_cart_api_without_preview_claim(
                         user,
                         city=str(arguments.get("city", "Chennai")),
                         text=(
-                            str(arguments["text"])
-                            if arguments.get("text") is not None
-                            else None
+                            str(arguments["text"]) if arguments.get("text") is not None else None
                         ),
                         max_price=(
                             Decimal(str(arguments["max_price"]))
@@ -380,32 +419,43 @@ def test_chat_search_add_sse_matches_cart_api_without_preview_claim(
             }
 
     class FakeCompletions:
-        async def create(self, **kwargs: object) -> SimpleNamespace:
+        async def create(self, **kwargs: object) -> object:
             messages = cast(list[dict[str, object]], kwargs["messages"])
             current = str(messages[-1].get("content", ""))
             if current.casefold() == "add this in cart":
-                calls = [FakeCall(selected["dish_id"])]
-                content = None
+                call = FakeCall(selected["dish_id"])
+                delta = SimpleNamespace(
+                    content=None,
+                    tool_calls=[
+                        SimpleNamespace(
+                            index=0,
+                            id=call.id,
+                            function=SimpleNamespace(
+                                name=call.function.name, arguments=call.function.arguments
+                            ),
+                        )
+                    ],
+                )
             else:
-                calls = []
-                content = "Added it. Total ₹999 plus ₹45 delivery and GST."
-            return SimpleNamespace(
-                choices=[
-                    SimpleNamespace(
-                        message=SimpleNamespace(content=content, tool_calls=calls)
-                    )
-                ],
-                usage=None,
-            )
+                delta = SimpleNamespace(
+                    content="Added it. Total ₹999 plus ₹45 delivery and GST.", tool_calls=None
+                )
+
+            async def chunks() -> AsyncIterator[SimpleNamespace]:
+                yield SimpleNamespace(choices=[SimpleNamespace(delta=delta)], usage=None)
+                yield SimpleNamespace(
+                    choices=[SimpleNamespace(delta=SimpleNamespace(content=None, tool_calls=None))],
+                    usage=None,
+                )
+
+            return chunks()
 
     monkeypatch.setattr(agent, "streamable_http_client", fake_stream)
     monkeypatch.setattr(agent, "ClientSession", lambda *_: FakeSession())
     monkeypatch.setattr(
         agent,
         "AsyncGroq",
-        lambda **_: SimpleNamespace(
-            chat=SimpleNamespace(completions=FakeCompletions())
-        ),
+        lambda **_: SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions())),
     )
     headers = {"Authorization": f"Bearer {token}"}
     try:
@@ -449,15 +499,14 @@ def test_chat_search_add_sse_matches_cart_api_without_preview_claim(
         assert "GST" not in add_message
         assert "event: preview" not in add_response.text
     finally:
+
         async def remove_catalog() -> None:
             engine = create_async_engine(DATABASE_URL, poolclass=NullPool)
             try:
                 async with AsyncSession(engine) as session:
                     await session.execute(delete(CartItem).where(CartItem.dish_id == dish_id))
                     await session.execute(delete(Dish).where(Dish.id == dish_id))
-                    await session.execute(
-                        delete(Restaurant).where(Restaurant.id == restaurant_id)
-                    )
+                    await session.execute(delete(Restaurant).where(Restaurant.id == restaurant_id))
                     await session.commit()
             finally:
                 await engine.dispose()
@@ -473,7 +522,7 @@ def test_system_prompt_includes_saved_cart_and_recent_dish_ids() -> None:
         "recent_results": [{"id": "D1", "name": "Paneer Biryani", "restaurant_id": "R1"}],
         "recent_results_at": datetime.now(UTC).isoformat(),
     }
-    prompt = _system_prompt(cast(agent.User, user), state)
+    prompt = _system_prompt(cast(User, user), state)
     assert '"dish_id": "D1"' in prompt
     assert '"quantity": 1' in prompt
     assert '"restaurant_id": "R1"' in prompt
@@ -947,6 +996,53 @@ def test_latest_conversation_is_empty_for_new_user(client: TestClient) -> None:
     assert response.json() == {"conversation_id": None, "messages": []}
 
 
+def test_conversations_are_isolated_clearable_and_owned(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Creates independent chats, clears one, and rejects another user's chat access."""
+    headers = {
+        "Authorization": "Bearer "
+        + client.post(
+            "/api/eval/token",
+            json={"city": "Chennai", "diet": "veg", "allergens": [], "budget": None},
+        ).json()["token"]
+    }
+    other_headers = {
+        "Authorization": "Bearer "
+        + client.post(
+            "/api/eval/token",
+            json={"city": "Pune", "diet": "veg", "allergens": [], "budget": None},
+        ).json()["token"]
+    }
+    first = client.post("/api/conversations", headers=headers)
+    second = client.post("/api/conversations", headers=headers)
+    assert first.status_code == 201 and second.status_code == 201
+    first_id = first.json()["id"]
+    second_id = second.json()["id"]
+    assert first_id != second_id
+    monkeypatch.setattr(agent, "GROQ_API_KEY", "")
+    for conversation_id, message in ((first_id, "First context"), (second_id, "Second context")):
+        response = client.post(
+            "/api/chat",
+            json={"message": message, "conversation_id": conversation_id},
+            headers=headers,
+        )
+        assert response.status_code == 200
+        assert '"model_not_configured"' in response.text
+    first_detail = client.get(f"/api/conversations/{first_id}", headers=headers).json()
+    second_detail = client.get(f"/api/conversations/{second_id}", headers=headers).json()
+    assert first_detail["messages"] == []
+    assert second_detail["messages"] == []
+    assert client.get(f"/api/conversations/{first_id}", headers=other_headers).status_code == 404
+    cleared = client.post(f"/api/conversations/{first_id}/clear", headers=headers)
+    assert cleared.status_code == 200
+    assert client.get(f"/api/conversations/{first_id}", headers=headers).json()["messages"] == []
+    listing = client.get("/api/conversations", headers=headers).json()
+    assert {item["id"] for item in listing} >= {first_id, second_id}
+    assert client.delete(f"/api/conversations/{first_id}", headers=headers).status_code == 204
+    assert client.get(f"/api/conversations/{first_id}", headers=headers).status_code == 404
+
+
 def test_running_conversation_returns_conflict(client: TestClient) -> None:
     """Refuses a second message while the same user's first turn is active."""
     token = client.post(
@@ -955,18 +1051,20 @@ def test_running_conversation_returns_conflict(client: TestClient) -> None:
     ).json()["token"]
     profile = client.get("/api/users/me", headers={"Authorization": f"Bearer {token}"}).json()
     user_id = profile["id"]
+    headers = {"Authorization": f"Bearer {token}"}
+    conversation_id = client.post("/api/conversations", headers=headers).json()["id"]
     lock = asyncio.Lock()
     asyncio.run(lock.acquire())
-    agent.CONVERSATION_LOCKS[user_id] = lock
+    agent.CONVERSATION_LOCKS[(user_id, conversation_id)] = lock
     try:
         response = client.post(
             "/api/chat",
-            json={"message": "hello"},
-            headers={"Authorization": f"Bearer {token}"},
+            json={"message": "hello", "conversation_id": conversation_id},
+            headers=headers,
         )
     finally:
         lock.release()
-        agent.CONVERSATION_LOCKS.pop(user_id, None)
+        agent.CONVERSATION_LOCKS.pop((user_id, conversation_id), None)
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "conversation_busy"
 
@@ -982,10 +1080,14 @@ from types import SimpleNamespace
 from backend import agent
 class FakeCompletions:
     async def create(self, **kwargs):
-        message = SimpleNamespace(content='I found safe options.', tool_calls=None)
-        choice = SimpleNamespace(message=message)
-        usage = SimpleNamespace(prompt_tokens=20, completion_tokens=8)
-        return SimpleNamespace(choices=[choice], usage=usage)
+        async def chunks():
+            delta = SimpleNamespace(content='I found safe options.', tool_calls=None)
+            yield SimpleNamespace(choices=[SimpleNamespace(delta=delta)], usage=None)
+            yield SimpleNamespace(
+                choices=[SimpleNamespace(delta=SimpleNamespace(content=None, tool_calls=None))],
+                usage=SimpleNamespace(prompt_tokens=20, completion_tokens=8),
+            )
+        return chunks()
 agent.AsyncGroq = lambda **kwargs: SimpleNamespace(
     chat=SimpleNamespace(completions=FakeCompletions())
 )
@@ -1040,7 +1142,7 @@ uvicorn.run(app, host='127.0.0.1', port=PORT, workers=1, log_level='error')
             with ThreadPoolExecutor(max_workers=10) as executor:
                 responses = list(executor.map(send_chat, tokens, timeout=30))
             assert all(
-                "event: tool_call" in response and "event: done" in response
+                "event: text_delta" in response and "event: done" in response
                 for response in responses
             )
             saved = client.get(

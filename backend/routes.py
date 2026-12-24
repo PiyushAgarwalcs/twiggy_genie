@@ -32,6 +32,15 @@ from backend.catalog import get_restaurant_menu
 from backend.catalog import search_restaurants as search_catalog
 from backend.checkout import place_order as place_checkout_order
 from backend.checkout import preview_order as make_order_preview
+from backend.conversations import (
+    clear_conversation,
+    conversation_detail,
+    conversation_summary,
+    owned_conversation,
+)
+from backend.conversations import (
+    latest_conversation as find_latest_conversation,
+)
 from backend.database import SessionFactory, get_session
 from backend.models import Conversation, Message, User
 from backend.orders import cancel_order as cancel_user_order
@@ -71,12 +80,24 @@ async def chat(
 ) -> StreamingResponse:
     """Streams a Genie response for the authenticated user."""
     user = await request_user(request, session, "rest")
+    if body.conversation_id is not None:
+        conversation = await owned_conversation(session, user.id, body.conversation_id)
+        if conversation is None:
+            raise HTTPException(status_code=404, detail="Chat not found")
+    else:
+        conversation = await find_latest_conversation(session, user.id)
+        if conversation is None:
+            conversation = Conversation(user_id=user.id, state={})
+            session.add(conversation)
+            await session.flush()
+    conversation_id = conversation.id
+    await session.commit()
     await session.close()
-    lock = CONVERSATION_LOCKS.get(user.id)
+    lock = CONVERSATION_LOCKS.get((user.id, conversation_id))
     if lock is not None and lock.locked():
         raise HTTPException(status_code=409, detail={"code": "conversation_busy"})
     return StreamingResponse(
-        chat_events(user, body.message),
+        chat_events(user, body.message, conversation_id),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
@@ -89,7 +110,7 @@ async def latest_conversation(
 ) -> dict[str, object]:
     """Returns the signed-in user's saved conversation and visible messages."""
     user = await request_user(request, session, "rest")
-    conversation = await session.scalar(select(Conversation).where(Conversation.user_id == user.id))
+    conversation = await find_latest_conversation(session, user.id)
     if conversation is None:
         return {"conversation_id": None, "messages": []}
     messages = await session.scalars(
@@ -103,6 +124,84 @@ async def latest_conversation(
             if row.role in {"user", "assistant"}
         ],
     }
+
+
+@router.post("/api/conversations", status_code=201)
+async def create_conversation(
+    request: Request, session: Annotated[AsyncSession, Depends(get_session)]
+) -> dict[str, object]:
+    """Create an empty chat for the signed-in user."""
+    user = await request_user(request, session, "rest")
+    conversation = Conversation(user_id=user.id, state={})
+    session.add(conversation)
+    await session.commit()
+    return conversation_summary(conversation)
+
+
+@router.get("/api/conversations")
+async def list_conversations(
+    request: Request, session: Annotated[AsyncSession, Depends(get_session)]
+) -> list[dict[str, object]]:
+    """List the user's chats in most recently updated order."""
+    user = await request_user(request, session, "rest")
+    conversations = await session.scalars(
+        select(Conversation)
+        .where(Conversation.user_id == user.id)
+        .order_by(Conversation.updated_at.desc(), Conversation.id.desc())
+    )
+    return [conversation_summary(item) for item in conversations]
+
+
+@router.get("/api/conversations/{conversation_id}")
+async def read_conversation(
+    conversation_id: int,
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> dict[str, object]:
+    """Read a chat owned by the signed-in user."""
+    user = await request_user(request, session, "rest")
+    conversation = await owned_conversation(session, user.id, conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    return await conversation_detail(session, conversation)
+
+
+@router.post("/api/conversations/{conversation_id}/clear")
+async def clear_chat(
+    conversation_id: int,
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> dict[str, object]:
+    """Clear one chat's messages and context."""
+    user = await request_user(request, session, "rest")
+    conversation = await owned_conversation(session, user.id, conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    lock = CONVERSATION_LOCKS.setdefault((user.id, conversation_id), asyncio.Lock())
+    if lock.locked():
+        raise HTTPException(status_code=409, detail="Chat is generating a response")
+    async with lock:
+        await clear_conversation(session, conversation)
+    return conversation_summary(conversation)
+
+
+@router.delete("/api/conversations/{conversation_id}", status_code=204)
+async def delete_conversation(
+    conversation_id: int,
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> None:
+    """Delete one owned chat and its messages."""
+    user = await request_user(request, session, "rest")
+    conversation = await owned_conversation(session, user.id, conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    lock = CONVERSATION_LOCKS.setdefault((user.id, conversation_id), asyncio.Lock())
+    if lock.locked():
+        raise HTTPException(status_code=409, detail="Chat is generating a response")
+    async with lock:
+        await session.delete(conversation)
+        await session.commit()
 
 
 def public_user(user: User) -> UserResponse:

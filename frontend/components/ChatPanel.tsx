@@ -1,74 +1,174 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 
+import { DishCards } from "@/components/DishCards";
 import {
-  ChatMessage,
-  ChatPreview,
-  streamChat,
-  getLatestConversation,
+  CartData, ChatMessage, ChatPreview, ConversationSummary, RestaurantResult,
+  clearConversation, createConversation, deleteConversation, getConversation,
+  listConversations, streamChat,
 } from "@/lib/api";
 
-type Props = { onCartChange: () => Promise<void> };
+function resultsFromTrace(message: ChatMessage): RestaurantResult[] {
+  for (const call of [...(message.tool_trace ?? [])].reverse()) {
+    if (call.name !== "search_restaurants" && call.name !== "get_menu") continue;
+    const raw = call.result as { result?: unknown } | undefined;
+    const result = raw && !Array.isArray(raw) && "result" in raw ? raw.result : raw;
+    if (Array.isArray(result)) return result as RestaurantResult[];
+    if (result && typeof result === "object" && "dishes" in result) return [result as RestaurantResult];
+  }
+  return [];
+}
 
-export function ChatPanel({ onCartChange }: Props) {
+export function ChatPanel({ cart, cartPending, onCartItem, onCartChange }: {
+  cart: CartData | null;
+  cartPending: boolean;
+  onCartItem: (id: string, mode: "set" | "remove") => Promise<void>;
+  onCartChange: () => Promise<void>;
+}) {
+  const [chats, setChats] = useState<ConversationSummary[]>([]);
+  const [active, setActive] = useState<number | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [preview, setPreview] = useState<ChatPreview | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [status, setStatus] = useState("");
+  const [model, setModel] = useState("");
+  const stream = useRef<AbortController | null>(null);
+  const bottom = useRef<HTMLDivElement>(null);
+
+  async function openChat(id: number) {
+    stream.current?.abort();
+    stream.current = null;
+    setBusy(false);
+    setLoading(true);
+    setError("");
+    setPreview(null);
+    try {
+      const chat = await getConversation(id);
+      setActive(id);
+      setMessages(chat.messages);
+      setDraft("");
+      setHistoryOpen(false);
+      sessionStorage.setItem("twiggy_active_chat", String(id));
+    } catch {
+      setError("Couldn't open that chat.");
+    } finally { setLoading(false); }
+  }
 
   useEffect(() => {
-    getLatestConversation()
-      .then((result) => setMessages(result.messages))
-      .catch(() => setError("We couldn't restore your conversation."))
-      .finally(() => setLoading(false));
+    let mounted = true;
+    listConversations().then(async (items) => {
+      if (!mounted) return;
+      setChats(items);
+      const saved = Number(sessionStorage.getItem("twiggy_active_chat"));
+      const selected = items.find((item) => item.id === saved) ?? items[0];
+      if (selected) await openChat(selected.id);
+    }).catch(() => { if (mounted) setError("Couldn't load chat history."); })
+      .finally(() => { if (mounted) setLoading(false); });
+    return () => { mounted = false; stream.current?.abort(); };
+    // Initial load only. Chat changes are handled by explicit actions.
   }, []);
+
+  async function newChat() {
+    setError("");
+    try {
+      const chat = await createConversation();
+      setChats((items) => [chat, ...items]);
+      await openChat(chat.id);
+    } catch { setError("Couldn't create a chat."); }
+  }
+
+  async function clearChat() {
+    if (active === null || busy || !window.confirm("Clear all messages in this chat?")) return;
+    try {
+      const chat = await clearConversation(active);
+      setMessages([]);
+      setPreview(null);
+      setChats((items) => items.map((item) => item.id === chat.id ? chat : item));
+    } catch { setError("Couldn't clear this chat."); }
+  }
+
+  async function removeChat(id: number) {
+    if (busy || !window.confirm("Delete this chat and its messages?")) return;
+    try {
+      await deleteConversation(id);
+      const remaining = chats.filter((chat) => chat.id !== id);
+      setChats(remaining);
+      if (active === id) {
+        setActive(null);
+        setMessages([]);
+        setPreview(null);
+        sessionStorage.removeItem("twiggy_active_chat");
+        if (remaining[0]) await openChat(remaining[0].id);
+      }
+    } catch { setError("Couldn't delete this chat."); }
+  }
 
   async function sendMessage(text: string) {
     if (!text.trim() || busy) return;
+    let id = active;
+    if (id === null) {
+      try {
+        const chat = await createConversation();
+        id = chat.id;
+        setActive(id);
+        setChats((items) => [chat, ...items]);
+        sessionStorage.setItem("twiggy_active_chat", String(id));
+      } catch { setError("Couldn't create a chat."); return; }
+    }
+    const controller = new AbortController();
+    stream.current = controller;
     setError("");
     setPreview(null);
-    setMessages((rows) => [...rows, { role: "user", content: text }]);
+    setMessages((rows) => [...rows, { role: "user", content: text }, { role: "assistant", content: "" }]);
     setDraft("");
     setBusy(true);
-    let assistant = "";
-    let trace: ChatMessage["tool_trace"] = [];
-    let cartChanged = false;
+    setStatus("Thinking…");
+    function updateLast(update: (message: ChatMessage) => ChatMessage) {
+      setMessages((rows) => {
+        const last = rows[rows.length - 1];
+        if (!last || last.role !== "assistant") return rows;
+        return [...rows.slice(0, -1), update(last)];
+      });
+    }
     try {
       await streamChat(text, (type, data) => {
-        if (type === "message") {
-          assistant = String(data.text ?? "");
-          trace = Array.isArray(data.tool_trace)
-            ? (data.tool_trace as ChatMessage["tool_trace"])
-            : [];
-          setMessages((rows) => [
-            ...rows,
-            { role: "assistant", content: assistant, tool_trace: trace },
-          ]);
-        } else if (type === "preview") {
-          setPreview(data as unknown as ChatPreview);
-        } else if (type === "cart") {
-          cartChanged = true;
-        } else if (type === "error") {
-          throw new Error(
-            String(data.message ?? "Genie couldn't finish that request."),
-          );
-        }
-      });
-    } catch (sendError) {
-      const message =
-        sendError instanceof Error
-          ? sendError.message
-          : "The message could not be sent.";
-      setError(message);
-      setMessages((rows) => [...rows, { role: "assistant", content: message }]);
+        if (controller.signal.aborted) return;
+        if (type === "text_delta") updateLast((m) => ({ ...m, content: m.content + String(data.text ?? "") }));
+        if (type === "message") updateLast((m) => ({ ...m, content: String(data.text ?? ""),
+          tool_trace: Array.isArray(data.tool_trace) ? data.tool_trace as ChatMessage["tool_trace"] : [] }));
+        if (type === "results") updateLast((m) => ({ ...m, tool_trace: [
+          { name: "search_restaurants", result: data.restaurants },
+        ] }));
+        if (type === "status") setStatus(String(data.text ?? "Thinking…"));
+        if (type === "done" && typeof data.model === "string") setModel(data.model);
+        if (type === "preview") setPreview((data.result ?? data) as ChatPreview);
+        if (type === "cart") void onCartChange();
+        if (type === "error") throw new Error(String(data.message ?? "Genie couldn't finish."));
+      }, id, controller.signal);
+      const updated = await listConversations();
+      setChats(updated);
+    } catch (err) {
+      if (controller.signal.aborted) {
+        updateLast((m) => ({ ...m, content: m.content || "Response stopped." }));
+      } else {
+        const message = err instanceof Error ? err.message : "The message could not be sent.";
+        setError(message);
+        updateLast((m) => ({ ...m, content: m.content || message }));
+      }
     } finally {
-      setBusy(false);
-      if (cartChanged) await onCartChange();
+      if (stream.current === controller) {
+        stream.current = null;
+        setBusy(false);
+      }
     }
   }
+
+  useEffect(() => { bottom.current?.scrollIntoView({ block: "nearest" }); }, [messages]);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -76,96 +176,56 @@ export function ChatPanel({ onCartChange }: Props) {
   }
 
   return (
-    <section className="chat-panel" aria-label="Chat with Genie">
-      <div className="chat-heading">
-        <div>
-          <p className="eyebrow">Your meal, sorted</p>
-          <h1>Chat with Genie</h1>
+    <section className="chat-workspace" aria-label="Chat with Genie">
+      <aside className={`chat-sidebar ${historyOpen ? "history-open" : ""}`} aria-label="Chat history">
+        <button className="primary-button new-chat" type="button" onClick={() => void newChat()}>+ New chat</button>
+        <p className="sidebar-label">Recent chats</p>
+        <div className="chat-list">
+          {chats.map((chat) => <div className={`chat-list-row ${active === chat.id ? "selected" : ""}`} key={chat.id}>
+            <button type="button" className="chat-select" onClick={() => void openChat(chat.id)}>{chat.title}</button>
+            <button type="button" className="icon-action" aria-label={`Delete ${chat.title}`} disabled={busy} onClick={() => void removeChat(chat.id)}>×</button>
+          </div>)}
+          {!chats.length && <p className="field-hint">Your chats will appear here.</p>}
         </div>
-      </div>
-      <div className="chat-messages" aria-live="polite" aria-busy={busy}>
-        {loading ? (
-          <p className="empty-state">Loading your conversation…</p>
-        ) : messages.length === 0 ? (
-          <p className="empty-state">Tell Genie what you feel like eating.</p>
-        ) : (
-          messages.map((message, index) => (
-            <article
-              className={`chat-bubble ${message.role}`}
-              key={`${index}-${message.content}`}
-            >
-              <p>{message.content}</p>
-              {message.tool_trace?.length ? (
-                <details className="tool-trace">
-                  <summary>
-                    Used{" "}
-                    {message.tool_trace.map((item) => item.name).join(", ")}
-                  </summary>
-                  {message.tool_trace.map((item, i) => (
-                    <pre key={i}>{JSON.stringify(item, null, 2)}</pre>
-                  ))}
-                </details>
-              ) : null}
-            </article>
-          ))
-        )}
-        {busy && (
-          <p className="typing-state" role="status">
-            Genie is thinking…
-          </p>
-        )}
-      </div>
-      {error && (
-        <p className="form-message error-message" role="alert">
-          {error}
-        </p>
-      )}
-      {preview && (
-        <section className="preview-card" aria-label="Order preview">
-          <h2>Review your order</h2>
-          <ul>
-            {preview.items.map((item) => (
-              <li key={item.dish_id}>
-                {item.quantity} × {item.name} <span>₹{item.line_total}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="preview-total">
-            Total <strong>₹{preview.total}</strong>
-          </p>
-          <p className="field-hint">
-            ETA {preview.eta_minutes} min · Preview expires{" "}
-            {new Date(preview.expires_at).toLocaleTimeString()}
-          </p>
-          <button
-            className="primary-button"
-            disabled={busy}
-            onClick={() => void sendMessage("yes")}
-            type="button"
-          >
-            Yes, place order
-          </button>
-        </section>
-      )}
-      <form className="chat-composer" onSubmit={submit}>
-        <label className="sr-only" htmlFor="chat-message">
-          Message Genie
-        </label>
-        <textarea
-          id="chat-message"
-          onChange={(event) => setDraft(event.target.value)}
-          placeholder="What would you like to eat?"
-          rows={2}
-          value={draft}
-        />
-        <button
-          className="primary-button"
-          disabled={busy || !draft.trim()}
-          type="submit"
-        >
-          {busy ? "Sending…" : "Send"}
-        </button>
-      </form>
+      </aside>
+      <section className="chat-panel">
+        <div className="chat-heading">
+          <div><p className="eyebrow">Your meal, sorted</p><h1>Chat with Genie</h1>{model && <p className="field-hint">Model · {model}</p>}</div>
+          <div className="chat-header-actions">
+            <button className="text-button history-toggle" onClick={() => setHistoryOpen(!historyOpen)} type="button">History</button>
+            <button className="text-button" disabled={active === null || busy} onClick={() => void clearChat()} type="button">Clear chat</button>
+          </div>
+        </div>
+        <div className="chat-messages" aria-live="polite" aria-busy={busy}>
+          {loading ? <p className="empty-state">Loading chat…</p> : !messages.length ? (
+            <div className="chat-welcome"><h2>What sounds good?</h2><p>Find a dish, compare menus, or add food to your cart.</p>
+              <button className="secondary-button" type="button" onClick={() => void sendMessage("Find vegetarian dishes in Chennai")}>Find vegetarian dishes</button>
+            </div>
+          ) : messages.map((message, index) => {
+            const results = resultsFromTrace(message);
+            return <article className={`chat-bubble ${message.role}`} key={index}>
+              {message.content && <p>{results.length ? "Matching catalog dishes" : message.content}</p>}
+              {results.length > 0 && <DishCards restaurants={results} cart={cart} pending={cartPending}
+                onAdd={(id) => void onCartItem(id, "set")} onRemove={(id) => void onCartItem(id, "remove")} />}
+            </article>;
+          })}
+          {busy && <p className="typing-state" role="status">{status || "Genie is working…"}</p>}
+          <div ref={bottom} />
+        </div>
+        {error && <p className="form-message error-message" role="alert">{error}</p>}
+        {preview && <section className="preview-card" aria-label="Order preview">
+          <h2>Review your order</h2><ul>{preview.items.map((item) => <li key={item.dish_id}>
+            {item.quantity} × {item.name} <span>₹{item.line_total}</span></li>)}</ul>
+          <p className="preview-total">Total <strong>₹{preview.total}</strong></p>
+          <button className="primary-button" disabled={busy} onClick={() => void sendMessage("yes")} type="button">Yes, place order</button>
+        </section>}
+        <form className="chat-composer" onSubmit={submit}>
+          <label className="sr-only" htmlFor="chat-message">Message Genie</label>
+          <textarea id="chat-message" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Ask Genie about food…" rows={2} />
+          {busy ? <button className="secondary-button" type="button" onClick={() => stream.current?.abort()}>Stop</button> :
+            <button className="primary-button" disabled={!draft.trim()} type="submit">Send</button>}
+        </form>
+      </section>
     </section>
   );
 }

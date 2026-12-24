@@ -46,9 +46,10 @@ def checkout_data(client: TestClient) -> Iterator[dict[str, str]]:
     """Creates a small catalog and evaluation users for checkout tests."""
     suffix = uuid4().hex[:6].upper()
     restaurant_id = f"R{suffix}"
-    dish_ids = {name: f"{prefix}{suffix}" for name, prefix in (
-        ("safe", "A"), ("peanut", "B"), ("expensive", "C"), ("egg", "D")
-    )}
+    dish_ids = {
+        name: f"{prefix}{suffix}"
+        for name, prefix in (("safe", "A"), ("peanut", "B"), ("expensive", "C"), ("egg", "D"))
+    }
 
     async def insert_rows(session: AsyncSession) -> None:
         session.add(
@@ -88,9 +89,9 @@ def checkout_data(client: TestClient) -> Iterator[dict[str, str]]:
 
     run_database_action(insert_rows)
     token = client.post("/api/eval/token", json={"city": "Bengaluru"}).json()["token"]
-    budget_token = client.post(
-        "/api/eval/token", json={"city": "Bengaluru", "budget": 50}
-    ).json()["token"]
+    budget_token = client.post("/api/eval/token", json={"city": "Bengaluru", "budget": 50}).json()[
+        "token"
+    ]
     other_token = client.post("/api/eval/token", json={"city": "Bengaluru"}).json()["token"]
     yield {
         "restaurant": restaurant_id,
@@ -217,6 +218,7 @@ def test_high_value_boundary(
     required: list[str],
 ) -> None:
     """Requires high-value approval only for totals strictly above ₹2,000."""
+
     async def update_price(session: AsyncSession) -> None:
         dish = await session.get(Dish, checkout_data["expensive"])
         assert dish is not None
@@ -327,9 +329,7 @@ def test_concurrent_placement_creates_exactly_one_order(
                     if user is None:
                         raise AssertionError("Fixture user disappeared")
                     try:
-                        await place_order(
-                            new_session, user, confirmation_id, False, False
-                        )
+                        await place_order(new_session, user, confirmation_id, False, False)
                         return 1
                     except ValueError:
                         await new_session.rollback()
@@ -341,4 +341,3 @@ def test_concurrent_placement_creates_exactly_one_order(
 
     results = run_database_action(place_twice)
     assert sum(results) == 1
-

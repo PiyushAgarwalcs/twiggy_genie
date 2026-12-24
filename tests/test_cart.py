@@ -37,7 +37,10 @@ def cart_data(client: TestClient) -> Iterator[dict[str, str]]:
     suffix = uuid4().hex[:6].upper()
     first_restaurant, second_restaurant = f"R{suffix}", f"S{suffix}"
     safe_dish, peanut_dish, second_dish, blocked_dish = (
-        f"A{suffix}", f"B{suffix}", f"C{suffix}", f"D{suffix}"
+        f"A{suffix}",
+        f"B{suffix}",
+        f"C{suffix}",
+        f"D{suffix}",
     )
 
     async def insert_rows(session: AsyncSession) -> None:
@@ -116,9 +119,9 @@ def cart_data(client: TestClient) -> Iterator[dict[str, str]]:
         await session.commit()
 
     run_database_action(insert_rows)
-    token = client.post(
-        "/api/eval/token", json={"city": "Bengaluru", "diet": "veg"}
-    ).json()["token"]
+    token = client.post("/api/eval/token", json={"city": "Bengaluru", "diet": "veg"}).json()[
+        "token"
+    ]
     second_token = client.post("/api/eval/token", json={"city": "Bengaluru"}).json()["token"]
     yield {
         "first_restaurant": first_restaurant,
@@ -159,11 +162,14 @@ def test_cart_set_increment_remove_and_quantity_limit(
         json={"dish_id": cart_data["safe"], "quantity": 3, "mode": "increment"},
     )
     assert incremented.json()["items"][0]["quantity"] == 5
-    assert client.put(
-        url,
-        headers=headers,
-        json={"dish_id": cart_data["safe"], "quantity": 16, "mode": "increment"},
-    ).status_code == 409
+    assert (
+        client.put(
+            url,
+            headers=headers,
+            json={"dish_id": cart_data["safe"], "quantity": 16, "mode": "increment"},
+        ).status_code
+        == 409
+    )
     removed = client.put(
         url,
         headers=headers,
@@ -216,8 +222,7 @@ def test_cart_rejects_unconfirmed_restaurant_switch_and_blocked_dish(
     assert client.put(url, headers=headers, json={"dish_id": cart_data["safe"]}).status_code == 200
     assert client.put(url, headers=headers, json={"dish_id": cart_data["other"]}).status_code == 409
     assert (
-        client.put(url, headers=headers, json={"dish_id": cart_data["blocked"]}).status_code
-        == 409
+        client.put(url, headers=headers, json={"dish_id": cart_data["blocked"]}).status_code == 409
     )
     switched = client.put(
         url, headers=headers, json={"dish_id": cart_data["other"], "replace_cart": True}

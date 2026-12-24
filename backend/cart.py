@@ -199,8 +199,7 @@ async def add_to_cart(
     cart = await session.scalar(select(Cart).where(Cart.user_id == user.id).with_for_update())
     existing_rows = await load_cart_items(session, cart.id) if cart is not None else []
     line_by_dish = {
-        dish.id: (cart_item, dish, restaurant)
-        for cart_item, dish, restaurant in existing_rows
+        dish.id: (cart_item, dish, restaurant) for cart_item, dish, restaurant in existing_rows
     }
     if body.mode == "remove" and body.dish_id not in line_by_dish:
         raise ValueError("Dish is not in the cart")

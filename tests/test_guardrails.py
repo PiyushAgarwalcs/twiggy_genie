@@ -366,9 +366,7 @@ def test_catalog_routes_apply_each_search_filter_and_hide_descriptions(
         f"{base}?city=Chennai&text=City%20Aloo%20Paratha", headers=headers
     ).json()
     assert city_result[0]["id"] == catalog_data["chennai_id"]
-    alias_response = client.get(
-        f"{base}?city=Bangalore&text=Special%20Veg%20Dosa", headers=headers
-    )
+    alias_response = client.get(f"{base}?city=Bangalore&text=Special%20Veg%20Dosa", headers=headers)
     assert alias_response.status_code == 200, alias_response.text
     alias_result = alias_response.json()
     assert alias_result[0]["id"] == catalog_data["restaurant_id"]
