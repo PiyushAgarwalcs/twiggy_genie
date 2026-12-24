@@ -4,25 +4,58 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 
 import { DishCards } from "@/components/DishCards";
 import {
-  CartData, ChatMessage, ChatPreview, ConversationSummary, RestaurantResult,
+  CartData, ChatMessage, ChatPreview, ConversationSummary, Diet, RestaurantResult,
   clearConversation, createConversation, deleteConversation, getConversation,
   listConversations, streamChat,
 } from "@/lib/api";
 
-function resultsFromTrace(message: ChatMessage): RestaurantResult[] {
+function resultsFromTrace(message: ChatMessage, city: string, diet: Diet): RestaurantResult[] {
   for (const call of [...(message.tool_trace ?? [])].reverse()) {
     if (call.name !== "search_restaurants" && call.name !== "get_menu") continue;
     const raw = call.result as { result?: unknown } | undefined;
     const result = raw && !Array.isArray(raw) && "result" in raw ? raw.result : raw;
-    if (Array.isArray(result)) return result as RestaurantResult[];
-    if (result && typeof result === "object" && "dishes" in result) return [result as RestaurantResult];
+    const restaurants = Array.isArray(result)
+      ? result as RestaurantResult[]
+      : result && typeof result === "object" && "dishes" in result
+        ? [result as RestaurantResult]
+        : [];
+    const allowedTypes = diet === "veg" || diet === "jain"
+      ? ["veg"]
+      : diet === "eggetarian" ? ["veg", "egg"] : ["veg", "egg", "nonveg"];
+    return restaurants
+      .filter((restaurant) => restaurant.city === city)
+      .map((restaurant) => ({
+        ...restaurant,
+        dishes: restaurant.dishes.filter((dish) =>
+          allowedTypes.includes(dish.veg_type)
+          && (diet !== "jain" || dish.jain_friendly),
+        ),
+      }))
+      .filter((restaurant) => restaurant.dishes.length > 0);
   }
   return [];
 }
 
-export function ChatPanel({ cart, cartPending, onCartItem, onCartChange }: {
+function catalogResultHasItems(message: ChatMessage): boolean {
+  for (const call of [...(message.tool_trace ?? [])].reverse()) {
+    if (call.name !== "search_restaurants" && call.name !== "get_menu") continue;
+    const raw = call.result as { result?: unknown } | undefined;
+    const result = raw && !Array.isArray(raw) && "result" in raw ? raw.result : raw;
+    if (Array.isArray(result)) return result.length > 0;
+    if (result && typeof result === "object" && "dishes" in result) {
+      const dishes = (result as RestaurantResult).dishes;
+      return Array.isArray(dishes) && dishes.length > 0;
+    }
+    return false;
+  }
+  return false;
+}
+
+export function ChatPanel({ cart, cartPending, city, diet, onCartItem, onCartChange }: {
   cart: CartData | null;
   cartPending: boolean;
+  city: string;
+  diet: Diet;
   onCartItem: (id: string, mode: "set" | "remove") => Promise<void>;
   onCartChange: () => Promise<void>;
 }) {
@@ -202,9 +235,14 @@ export function ChatPanel({ cart, cartPending, onCartItem, onCartChange }: {
               <button className="secondary-button" type="button" onClick={() => void sendMessage("Find vegetarian dishes in Chennai")}>Find vegetarian dishes</button>
             </div>
           ) : messages.map((message, index) => {
-            const results = resultsFromTrace(message);
+            const results = resultsFromTrace(message, city, diet);
+            const hiddenByPreferences = results.length === 0 && catalogResultHasItems(message);
             return <article className={`chat-bubble ${message.role}`} key={index}>
-              {message.content && <p>{results.length ? "Matching catalog dishes" : message.content}</p>}
+              {message.content && <p>{results.length
+                ? "Matching catalog dishes"
+                : hiddenByPreferences
+                  ? "This older result does not match your current search preferences. Search again to refresh it."
+                  : message.content}</p>}
               {results.length > 0 && <DishCards restaurants={results} cart={cart} pending={cartPending}
                 onAdd={(id) => void onCartItem(id, "set")} onRemove={(id) => void onCartItem(id, "remove")} />}
             </article>;

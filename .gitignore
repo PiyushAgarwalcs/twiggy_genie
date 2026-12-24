@@ -3,6 +3,7 @@
 node_modules/
 __pycache__/
 .next/
+*.tsbuildinfo
 reports/.eval_progress.json
 reports/.evaluation-test-*.json
 reports/.evaluation-test-*.md

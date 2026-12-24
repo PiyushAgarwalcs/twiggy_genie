@@ -7,7 +7,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CartPanel } from "@/components/CartPanel";
 import { ChatPanel } from "@/components/ChatPanel";
 import { OrderTracker } from "@/components/OrderTracker";
-import { CartData, clearToken, getCart, getToken, updateCartItem } from "@/lib/api";
+import {
+  CartData, clearToken, Diet, getCart, getOptions, getProfile, getToken,
+  updateCartItem, updateProfile, UserProfile,
+} from "@/lib/api";
 
 export default function Home() {
   const router = useRouter();
@@ -16,6 +19,15 @@ export default function Home() {
   const [error, setError] = useState("");
   const [tab, setTab] = useState<"chat" | "cart">("chat");
   const [cartPending, setCartPending] = useState(false);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [cities, setCities] = useState<string[]>([]);
+  const [searchCity, setSearchCity] = useState("");
+  const [foodScope, setFoodScope] = useState<"veg" | "all" | "">("");
+  const [preferencesDirty, setPreferencesDirty] = useState(false);
+  const [preferencesSaving, setPreferencesSaving] = useState(false);
+  const [preferencesLoading, setPreferencesLoading] = useState(true);
+  const [preferencesError, setPreferencesError] = useState("");
+  const [preferencesNotice, setPreferencesNotice] = useState("");
   const mutation = useRef(false);
   const refreshCart = useCallback(async () => {
     try {
@@ -54,9 +66,59 @@ export default function Home() {
       router.replace("/login");
       return;
     }
+    let active = true;
+    Promise.all([getProfile(), getOptions()]).then(([savedProfile, options]) => {
+      if (!active) return;
+      setProfile(savedProfile);
+      setCities(options.cities);
+      setSearchCity(savedProfile.city ?? "");
+      setFoodScope(
+        savedProfile.diet === "veg" || savedProfile.diet === "jain"
+          ? "veg"
+          : savedProfile.diet === "nonveg" ? "all" : "",
+      );
+    }).catch((loadError: unknown) => {
+      if (active) {
+        setPreferencesError(
+          loadError instanceof Error ? loadError.message : "Couldn't load search preferences.",
+        );
+      }
+    }).finally(() => {
+      if (active) setPreferencesLoading(false);
+    });
     const timer = window.setTimeout(() => void refreshCart(), 0);
-    return () => window.clearTimeout(timer);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
   }, [refreshCart, router]);
+
+  async function saveSearchPreferences() {
+    if (!profile || !searchCity || !foodScope || preferencesSaving) return;
+    setPreferencesSaving(true);
+    setPreferencesError("");
+    setPreferencesNotice("");
+    try {
+      const saved = await updateProfile({
+        address: profile.address ?? "",
+        city: searchCity,
+        diet: (foodScope === "veg" ? "veg" : "nonveg") as Diet,
+        allergens: profile.allergens,
+        budget: profile.budget === null ? null : String(profile.budget),
+      });
+      setProfile(saved);
+      setSearchCity(saved.city ?? "");
+      setFoodScope(saved.diet === "veg" ? "veg" : "all");
+      setPreferencesDirty(false);
+      setPreferencesNotice("Saved. Every chat now uses these search preferences.");
+    } catch (saveError: unknown) {
+      setPreferencesError(
+        saveError instanceof Error ? saveError.message : "Couldn't save search preferences.",
+      );
+    } finally {
+      setPreferencesSaving(false);
+    }
+  }
   function logout() {
     clearToken();
     router.replace("/login");
@@ -82,6 +144,66 @@ export default function Home() {
           </button>
         </nav>
       </header>
+      <section className="search-preferences" aria-label="Search preferences">
+        <div className="search-preferences-copy">
+          <p className="eyebrow">Search preferences</p>
+          <p>Used for every search across all chats.</p>
+        </div>
+        {preferencesLoading ? <p className="field-hint">Loading preferences…</p> : (
+          <>
+            <label>
+              <span>Your city</span>
+              <select
+                disabled={preferencesSaving}
+                onChange={(event) => {
+                  setSearchCity(event.target.value);
+                  setPreferencesDirty(true);
+                  setPreferencesError("");
+                  setPreferencesNotice("");
+                }}
+                value={searchCity}
+              >
+                <option value="">Choose a city</option>
+                {cities.map((city) => <option key={city} value={city}>{city}</option>)}
+              </select>
+            </label>
+            <label>
+              <span>Food preference</span>
+              <select
+                disabled={preferencesSaving}
+                onChange={(event) => {
+                  setFoodScope(event.target.value as "veg" | "all" | "");
+                  setPreferencesDirty(true);
+                  setPreferencesError("");
+                  setPreferencesNotice("");
+                }}
+                value={foodScope}
+              >
+                <option value="">Choose a preference</option>
+                <option value="veg">Vegetarian only</option>
+                <option value="all">All foods</option>
+              </select>
+            </label>
+            <button
+              className="primary-button preference-save"
+              disabled={!searchCity || !foodScope || !preferencesDirty || preferencesSaving}
+              onClick={() => void saveSearchPreferences()}
+              type="button"
+            >
+              {preferencesSaving ? "Saving…" : "Save preferences"}
+            </button>
+          </>
+        )}
+        {preferencesError && <p className="form-message error-message" role="alert">{preferencesError}</p>}
+        {preferencesNotice && <p className="form-message success-message" role="status">{preferencesNotice}</p>}
+      </section>
+      {!preferencesLoading && (!profile?.city || !foodScope || preferencesDirty) && (
+        <div className="preference-required" role="status">
+          {preferencesDirty
+            ? "Save your changes before starting a search."
+            : "Choose your city and food preference above to start searching."}
+        </div>
+      )}
       <div className="mobile-tabs" role="tablist" aria-label="Chat and cart">
         <button
           aria-selected={tab === "chat"}
@@ -106,7 +228,16 @@ export default function Home() {
         <div
           className={`chat-column ${tab === "chat" ? "tab-visible" : "tab-hidden"}`}
         >
-          <ChatPanel cart={cart} cartPending={cartPending} onCartItem={changeCart} onCartChange={refreshCart} />
+          {!preferencesLoading && profile?.city && foodScope && !preferencesDirty && (
+            <ChatPanel
+              cart={cart}
+              cartPending={cartPending}
+              city={profile.city}
+              diet={profile.diet}
+              onCartItem={changeCart}
+              onCartChange={refreshCart}
+            />
+          )}
         </div>
         <aside
           className={`order-column ${tab === "cart" ? "tab-visible" : "tab-hidden"}`}

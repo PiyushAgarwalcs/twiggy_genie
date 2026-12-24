@@ -231,7 +231,7 @@ def mcp_catalog(client: TestClient) -> Iterator[dict[str, str]]:
             Dish(
                 id=dish_id,
                 restaurant_id=restaurant_id,
-                name="MCP Safe Dish",
+                name=f"MCP Safe Dish {suffix}",
                 veg_type="veg",
                 jain_friendly=True,
                 spice_level=1,
@@ -267,6 +267,7 @@ def mcp_catalog(client: TestClient) -> Iterator[dict[str, str]]:
         "token": token,
         "pune_token": pune_token,
         "dish": dish_id,
+        "dish_name": f"MCP Safe Dish {suffix}",
         "peanut": peanut_id,
         "restaurant": restaurant_id,
     }
@@ -291,7 +292,11 @@ def test_mcp_tools_complete_order_and_enforce_allergen_budget_and_injection(
         token,
         10,
         "search_restaurants",
-        {"city": "Bangalore", "text": "Dosa Junction 7", "include_unavailable": True},
+        {
+            "city": "Bangalore",
+            "text": mcp_catalog["dish_name"],
+            "include_unavailable": True,
+        },
     )
     assert "structuredContent" in search_response, search_response
     search = search_response["structuredContent"]

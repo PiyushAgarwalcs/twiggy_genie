@@ -76,6 +76,20 @@ def test_signup_saved_profile_and_one_time_mcp_token() -> None:
                 assert page.get_by_role("checkbox", name="peanut").is_checked()
                 assert page.get_by_label("Default budget (₹)").input_value() == "450.00"
 
+                page.goto(FRONTEND_TEST_URL)
+                expect(page.get_by_label("Your city")).to_have_value("Pune")
+                expect(page.get_by_label("Food preference")).to_have_value("veg")
+                page.get_by_label("Your city").select_option("Chennai")
+                page.get_by_label("Food preference").select_option("all")
+                page.get_by_role("button", name="Save preferences").click()
+                page.get_by_text(
+                    "Saved. Every chat now uses these search preferences.", exact=True
+                ).wait_for()
+                page.reload()
+                expect(page.get_by_label("Your city")).to_have_value("Chennai")
+                expect(page.get_by_label("Food preference")).to_have_value("all")
+                page.goto(f"{FRONTEND_TEST_URL}/profile")
+
                 page.get_by_role("button", name="Create MCP token").click()
                 token_field = page.get_by_label("Your new token")
                 token_field.wait_for()

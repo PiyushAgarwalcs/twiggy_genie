@@ -44,8 +44,11 @@ from backend.agent import (
     _is_followup,
     _mcp_result_payload,
     _normalize_tool_arguments,
+    _plain_price_reply,
+    _profile_search_arguments,
     _requested_max_price,
     _requested_search_text,
+    _scope_recent_results,
     _system_prompt,
     _text_tool_request,
     _update_state,
@@ -65,7 +68,7 @@ from backend.config import DATABASE_URL
 from backend.database import SessionFactory
 from backend.model_stream import StreamCollector
 from backend.models import CartItem, Dish, Restaurant, User
-from backend.schemas import CartItemRequest
+from backend.schemas import CartItemRequest, Diet
 
 
 def install_fake_mcp(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -228,6 +231,22 @@ def test_price_limit_is_extracted_from_current_message(message: str, limit: Deci
 
 
 @pytest.mark.parametrize(
+    ("message", "limit"),
+    [
+        ("200", Decimal("200")),
+        ("₹250", Decimal("250")),
+        ("200 rs", Decimal("200")),
+        ("around 200", None),
+    ],
+)
+def test_bare_price_reply_is_read_only_as_a_contextual_followup(
+    message: str, limit: Decimal | None
+) -> None:
+    """Parses a short amount reply without treating general prose as a budget."""
+    assert _plain_price_reply(message) == limit
+
+
+@pytest.mark.parametrize(
     "message",
     [
         "suggest dish under 100 rs in Chennai",
@@ -318,6 +337,39 @@ def test_search_constraints_are_extracted(
     """Preserves explicit diet and allergen constraints independent of model phrasing."""
     assert _explicit_search_diet(message) == diet
     assert _explicit_search_allergens(message) == allergens
+
+
+def test_catalog_search_is_locked_to_saved_city_and_food_preference() -> None:
+    """Chat wording and model arguments cannot override the account search preferences."""
+    vegetarian = SimpleNamespace(city="Chennai", diet="veg")
+    filtered = _profile_search_arguments(
+        {"city": "Bengaluru", "diet": "nonveg", "text": "dosa"},
+        cast(User, vegetarian),
+        "I want a non-veg dosa in Bengaluru",
+    )
+    assert filtered == {"city": "Chennai", "diet": "veg", "text": "dosa"}
+
+    all_foods = SimpleNamespace(city="Chennai", diet="nonveg")
+    narrowed = _profile_search_arguments(
+        {"city": "Mumbai"}, cast(User, all_foods), "show vegetarian dishes"
+    )
+    assert narrowed == {"city": "Chennai", "diet": "veg"}
+    no_city = cast(User, SimpleNamespace(city=None, diet="veg"))
+    assert _profile_search_arguments({}, no_city, "dosa") is None
+
+
+def test_old_chat_results_are_rescoped_when_profile_preferences_change() -> None:
+    """A new location or vegetarian-only setting hides old mismatched dish IDs."""
+    state: dict[str, object] = {
+        "recent_results": [
+            {"id": "D1", "city": "Bengaluru", "veg_type": "veg"},
+            {"id": "D2", "city": "Chennai", "veg_type": "nonveg"},
+            {"id": "D3", "city": "Chennai", "veg_type": "veg"},
+        ]
+    }
+    user = cast(User, SimpleNamespace(city="Chennai", diet="veg"))
+    _scope_recent_results(state, user)
+    assert state["recent_results"] == [{"id": "D3", "city": "Chennai", "veg_type": "veg"}]
 
 
 def test_commerce_answer_uses_only_server_cart_numbers() -> None:
@@ -512,6 +564,11 @@ def test_chat_search_add_sse_matches_cart_api_without_preview_claim(
                             if arguments.get("max_price") is not None
                             else None
                         ),
+                        diet=(
+                            cast(Diet, arguments["diet"])
+                            if arguments.get("diet") is not None
+                            else None
+                        ),
                     )
                     if results:
                         selected["dish_id"] = results[0].dishes[0].id
@@ -600,12 +657,32 @@ def test_chat_search_add_sse_matches_cart_api_without_preview_claim(
         location_prompt = client.post(
             "/api/chat", json={"message": "under 100 rs"}, headers=headers
         )
-        assert "Which city" in location_prompt.text
+        assert "Search preferences" in location_prompt.text
 
-        search_response = client.post("/api/chat", json={"message": "chennai"}, headers=headers)
+        saved_preferences = client.patch(
+            "/api/users/me",
+            json={"city": "Chennai", "diet": "veg", "allergens": []},
+            headers=headers,
+        )
+        assert saved_preferences.status_code == 200
+        budget_miss = client.post(
+            "/api/chat", json={"message": "under 80 rs"}, headers=headers
+        )
+        assert "higher limit" in budget_miss.text
+        raised_limit = client.post("/api/chat", json={"message": "100"}, headers=headers)
+        assert raised_limit.status_code == 200
+        assert '"city": "Chennai"' in raised_limit.text
+        assert '"max_price": "100"' in raised_limit.text
+        assert '"diet": "veg"' in raised_limit.text
+        assert "Smoke Test Idli" in raised_limit.text
+
+        search_response = client.post(
+            "/api/chat", json={"message": "under 100 rs"}, headers=headers
+        )
         assert search_response.status_code == 200
         assert '"city": "Chennai"' in search_response.text
         assert '"max_price": "100"' in search_response.text
+        assert '"diet": "veg"' in search_response.text
 
         missing_dish = client.post(
             "/api/chat", json={"message": "I want Aalo Paratha in Chennai"}, headers=headers
@@ -682,15 +759,11 @@ def test_chat_search_add_sse_matches_cart_api_without_preview_claim(
             json={"message": "I want Aalo Paratha", "conversation_id": dish_chat_id},
             headers=headers,
         )
-        assert "which city should i search for aloo paratha?" in dish_prompt.text.casefold()
-        dish_result = client.post(
-            "/api/chat",
-            json={"message": "Chennai", "conversation_id": dish_chat_id},
-            headers=headers,
-        )
-        assert dish_result.status_code == 200
-        assert "couldn't find an exact listing for aloo paratha" in dish_result.text.casefold()
-        assert "Smoke Test Idli" in dish_result.text
+        assert dish_prompt.status_code == 200
+        assert '"city": "Chennai"' in dish_prompt.text
+        assert '"text": "aloo paratha"' in dish_prompt.text.casefold()
+        assert "couldn't find an exact listing for aloo paratha" in dish_prompt.text.casefold()
+        assert "Smoke Test Idli" in dish_prompt.text
     finally:
 
         async def remove_catalog() -> None:
