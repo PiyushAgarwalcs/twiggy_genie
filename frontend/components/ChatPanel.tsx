@@ -5,7 +5,7 @@ import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from "react";
 import { DishCards } from "@/components/DishCards";
 import {
   CartData, ChatMessage, ChatPreview, ConversationSummary, Diet, RestaurantResult,
-  clearConversation, createConversation, deleteConversation, getConversation,
+  createConversation, deleteConversation, getConversation,
   listConversations, streamChat,
 } from "@/lib/api";
 
@@ -72,6 +72,7 @@ export function ChatPanel({ cart, cartPending, city, diet, onCartItem, onCartCha
   const [model, setModel] = useState("");
   const stream = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
+  const composerInput = useRef<HTMLTextAreaElement>(null);
 
   async function openChat(id: number) {
     stream.current?.abort();
@@ -113,16 +114,6 @@ export function ChatPanel({ cart, cartPending, city, diet, onCartItem, onCartCha
       setChats((items) => [chat, ...items]);
       await openChat(chat.id);
     } catch { setError("Couldn't create a chat."); }
-  }
-
-  async function clearChat() {
-    if (active === null || busy || !window.confirm("Clear all messages in this chat?")) return;
-    try {
-      const chat = await clearConversation(active);
-      setMessages([]);
-      setPreview(null);
-      setChats((items) => items.map((item) => item.id === chat.id ? chat : item));
-    } catch { setError("Couldn't clear this chat."); }
   }
 
   async function removeChat(id: number) {
@@ -203,13 +194,21 @@ export function ChatPanel({ cart, cartPending, city, diet, onCartItem, onCartCha
 
   useEffect(() => { bottom.current?.scrollIntoView({ block: "nearest" }); }, [messages]);
 
+  useEffect(() => {
+    const input = composerInput.current;
+    if (!input) return;
+    input.style.height = "auto";
+    input.style.height = `${Math.min(input.scrollHeight, 180)}px`;
+    input.style.overflowY = input.scrollHeight > 180 ? "auto" : "hidden";
+  }, [draft]);
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void sendMessage(draft);
   }
 
   function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       if (draft.trim() && !busy) void sendMessage(draft);
     }
@@ -236,7 +235,6 @@ export function ChatPanel({ cart, cartPending, city, diet, onCartItem, onCartCha
           <div><p className="eyebrow">Your meal, sorted</p><h1>Chat with Genie</h1>{model && <p className="field-hint">Model · {model}</p>}</div>
           <div className="chat-header-actions">
             <button className="text-button history-toggle" onClick={() => setHistoryOpen(!historyOpen)} type="button">History</button>
-            <button className="text-button" disabled={active === null || busy} onClick={() => void clearChat()} type="button">Clear chat</button>
           </div>
         </div>
         <div className="chat-messages" aria-live="polite" aria-busy={busy}>
@@ -276,11 +274,20 @@ export function ChatPanel({ cart, cartPending, city, diet, onCartItem, onCartCha
         </section>}
         <form className="chat-composer" onSubmit={submit}>
           <label className="sr-only" htmlFor="chat-message">Message Genie</label>
-          <textarea id="chat-message" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={handleComposerKeyDown} placeholder="Ask Genie about food…" rows={2} />
-          {busy ? <button className="secondary-button" type="button" onClick={() => stream.current?.abort()}>Stop</button> :
-            <button className="primary-button" disabled={!draft.trim()} type="submit">Send</button>}
+          <div className="composer-input-shell">
+            <textarea ref={composerInput} id="chat-message" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={handleComposerKeyDown} placeholder="Message Genie…" rows={1} />
+            {busy ? (
+              <button aria-label="Stop generating" className="composer-send stop-generation" type="button" onClick={() => stream.current?.abort()}>
+                <span aria-hidden="true">■</span>
+              </button>
+            ) : (
+              <button aria-label="Send message" className="composer-send" disabled={!draft.trim()} type="submit">
+                <span aria-hidden="true">↑</span>
+              </button>
+            )}
+          </div>
         </form>
-        <p className="composer-hint">Press Ctrl + Enter to send</p>
+        <p className="composer-hint">Enter to send <span aria-hidden="true">·</span> Shift + Enter for a new line</p>
       </section>
     </section>
   );
