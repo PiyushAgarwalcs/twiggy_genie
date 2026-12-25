@@ -3,14 +3,37 @@
 import json
 from pathlib import Path
 
+import httpx
+import pytest
+
 from pipelines.evaluation import (
+    ModelRateLimited,
+    call_chat,
     load_progress,
     parse_stream,
     render_report,
+    run_evaluation,
     save_progress,
     write_report,
 )
 from pipelines.evaluation_checks import CHECK_NAMES, Transcript, evaluate_transcript
+
+
+def test_stream_rate_limit_is_not_recorded_as_task_failure() -> None:
+    """A rate-limited turn remains eligible for a later evaluation attempt."""
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(
+            200, text='event: error\ndata: {"code":"model_rate_limited"}\n\n'
+        )
+    )
+    with httpx.Client(transport=transport) as client, pytest.raises(ModelRateLimited):
+        call_chat(client, "https://example.test", "test-token", "Find lunch")
+
+
+def test_selected_ids_reject_duplicates() -> None:
+    """Prevents an ambiguous evaluation selection before any requests."""
+    with pytest.raises(ValueError, match="unique"):
+        run_evaluation("https://example.test", 1, 1, 0, selected_ids=[1, 1])
 
 
 def test_report_does_not_invent_billing_or_call_failed_checks_violations() -> None:

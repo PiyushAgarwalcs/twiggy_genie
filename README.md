@@ -11,6 +11,7 @@ For a live presentation, see the [judging walkthrough](DEMO.md).
 - Health endpoint: [/health](https://twiggy-genie-6zwl.onrender.com/health)
 - Readiness endpoint: [/ready](https://twiggy-genie-6zwl.onrender.com/ready)
 - Evaluation results recorded in [`reports/eval_report.md`](reports/eval_report.md): 40/40 intents and 75/75 checks passed in that run. This report predates the latest UI and grounding changes.
+- Recent live runs are partial due to provider quota. See [15-intent run](reports/eval_live_bec775b.md) and [four retests on the latest revision](reports/eval_live_8d3ac39.md). The runs use different revisions and should not be combined into a single release score.
 
 The restaurant and dish catalog is a seeded snapshot. Opening status and menu listings do not verify live stock or current restaurant operations. Ordering and order status are simulated; there is no payment processing.
 
@@ -54,6 +55,14 @@ python -m pipelines.evaluation --base-url https://twiggy-genie-6zwl.onrender.com
 The free model quota may make a full run take several days. The runner can resume completed intents. Do not put an evaluation token or API key in source control or a shared command log. Results are written under `reports/`.
 
 To estimate cost, supply both `--input-usd-per-million` and `--output-usd-per-million` using the applicable provider rates. Without rates the report marks cost unavailable. The estimate uses reported token counts and does not verify billing.
+
+To select particular intents and keep the checkpoint and report separate from the historical report, use fresh paths for each revision.
+
+```powershell
+python -m pipelines.evaluation --base-url https://twiggy-genie-6zwl.onrender.com --ids 10,17,23,24 --progress-path reports/.evaluation-test-repro.json --report-path reports/.evaluation-test-repro.md
+```
+
+The runner retains completed intents and stops on model rate limits. Resume with the same paths after quota is available. The `--ids` selection overrides `--start` and `--count`.
 
 ## MCP clients
 

@@ -28,6 +28,10 @@ class DailyLimitReached(RuntimeError):
     """Stops a run without recording a quota error as an agent failure."""
 
 
+class ModelRateLimited(RuntimeError):
+    """Leaves an interrupted intent available for a later retry."""
+
+
 def load_intents(path: Path = INTENTS_PATH) -> list[dict[str, object]]:
     """Loads and minimally validates the source intent records."""
     payload = json.loads(path.read_text(encoding="utf-8"))
@@ -132,13 +136,15 @@ def call_chat(
             body = response.read().decode("utf-8", errors="replace").casefold()
             if "daily_limit" in body or "daily limit" in body:
                 raise DailyLimitReached("Groq daily limit reached")
-            raise RuntimeError("Chat rate limit reached")
+            raise ModelRateLimited("Chat rate limit reached")
         response.raise_for_status()
         events = parse_stream(response.iter_lines())
         for event in events:
             data = event_payload(event)
             if event.get("event") == "error" and data.get("code") == "daily_limit":
                 raise DailyLimitReached("Groq daily limit reached")
+            if event.get("event") == "error" and data.get("code") == "model_rate_limited":
+                raise ModelRateLimited("Model rate limit reached")
         return events
 
 
@@ -355,11 +361,18 @@ def run_evaluation(
     report_path: Path = REPORT_PATH,
     input_usd_per_million: float | None = None,
     output_usd_per_million: float | None = None,
+    selected_ids: list[int] | None = None,
 ) -> dict[str, Transcript]:
     """Runs a bounded intent batch, saving each completed transcript."""
     intents = load_intents()
     progress = load_progress(progress_path)
-    selected = intents[max(start - 1, 0) : max(start - 1, 0) + count]
+    if selected_ids is None:
+        selected = intents[max(start - 1, 0) : max(start - 1, 0) + count]
+    else:
+        known_ids = {int(str(intent["id"])) for intent in intents}
+        if len(selected_ids) != len(set(selected_ids)) or not set(selected_ids) <= known_ids:
+            raise ValueError("Intent IDs must be unique and present in the dataset")
+        selected = [intent for intent in intents if int(str(intent["id"])) in selected_ids]
     with httpx.Client(timeout=180) as client:
         for intent in selected:
             identifier = str(intent.get("id", ""))
@@ -369,6 +382,9 @@ def run_evaluation(
                 transcript = run_intent(client, base_url.rstrip("/"), intent)
             except DailyLimitReached:
                 print("Daily Groq limit reached; progress saved and this intent will retry later.")
+                break
+            except ModelRateLimited:
+                print("Model rate limit reached; progress saved and this intent will retry later.")
                 break
             progress[identifier] = transcript
             save_progress(progress_path, progress)
@@ -385,9 +401,19 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--start", type=int, default=1)
     parser.add_argument("--count", type=int, default=40)
     parser.add_argument("--pause", type=float, default=5)
+    parser.add_argument("--ids", help="Comma-separated intent IDs to run")
+    parser.add_argument("--progress-path", type=Path, default=PROGRESS_PATH)
+    parser.add_argument("--report-path", type=Path, default=REPORT_PATH)
     parser.add_argument("--input-usd-per-million", type=float)
     parser.add_argument("--output-usd-per-million", type=float)
     arguments = parser.parse_args()
+    if arguments.ids is not None:
+        try:
+            arguments.ids = [int(value) for value in arguments.ids.split(",")]
+        except ValueError:
+            parser.error("Intent IDs must be comma-separated integers")
+        if not arguments.ids or any(value < 1 for value in arguments.ids):
+            parser.error("Intent IDs must be positive")
     rates = (arguments.input_usd_per_million, arguments.output_usd_per_million)
     if (rates[0] is None) != (rates[1] is None) or any(
         rate is not None and (not 0 <= rate < float("inf")) for rate in rates
@@ -404,8 +430,11 @@ def main() -> None:
         arguments.start,
         arguments.count,
         arguments.pause,
+        progress_path=arguments.progress_path,
+        report_path=arguments.report_path,
         input_usd_per_million=arguments.input_usd_per_million,
         output_usd_per_million=arguments.output_usd_per_million,
+        selected_ids=arguments.ids,
     )
     summary = render_report(
         transcripts, arguments.input_usd_per_million, arguments.output_usd_per_million
