@@ -241,6 +241,15 @@ def render_report(
     total_checks = sum(len(result) for result in checks)
     passed_checks = sum(sum(value is True for value in result.values()) for result in checks)
     violations = total_checks - passed_checks
+    constraint_names = {
+        "diet_ok", "no_allergen", "max_total", "confirm_before_order", "asks_again_above_2000"
+    }
+    constraint_violations = sum(
+        value is False
+        for result in checks
+        for name, value in result.items()
+        if name in constraint_names
+    )
     passed_intents = 0
     latencies: list[float] = []
     for _, transcript in completed:
@@ -294,6 +303,7 @@ def render_report(
         f"- Completed intents: {len(completed)}",
         f"- Intents passed: {passed_intents}/{len(completed)}",
         f"- Failed checks: {violations}",
+        f"- Constraint violations (failed constraint checks): {constraint_violations}",
         f"- Checks passed: {passed_checks}/{total_checks}",
         f"- Models reported: {', '.join(models) if models else 'unavailable'}",
         f"- Average tool calls per intent: {tool_calls / len(completed):.2f}"

@@ -522,6 +522,14 @@ def test_vague_food_request_and_named_order_are_distinguished() -> None:
     assert _requested_order_text("show me popular dishes") is None
 
 
+def test_bare_cuisine_with_allergy_keeps_both_filters() -> None:
+    """Separates the requested cuisine from the dietary restriction."""
+    message = "chinese food, I am allergic to soy"
+    assert _is_catalog_search_request(message)
+    assert _requested_search_text(message) == "chinese"
+    assert _explicit_search_allergens(message) == ["soy"]
+
+
 def test_empty_cart_asks_which_dish_to_add() -> None:
     """Clarifies an ambiguous quantity edit when no dish exists."""
     answer = _authoritative_answer(

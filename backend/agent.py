@@ -680,8 +680,12 @@ def _is_catalog_search_request(message: str) -> bool:
         "calories",
     }:
         return False
+    bare_cuisine_request = bool(
+        re.match(r"\s*[a-z]+\s+(?:food|cuisine|dishes)\s*(?:[,?.!]|$)", message, re.IGNORECASE)
+    )
     return (
-        _is_clear_search(message)
+        bare_cuisine_request
+        or _is_clear_search(message)
         or (
             has_search_prefix
             and (
@@ -725,6 +729,14 @@ def _requested_search_text(message: str) -> str | None:
         r"\b(?:under|below|less\s+than|up\s+to|within|at\s+most|no\s+more\s+than)"
         r"\s*(?:₹|rs\.?\s*)?\d+(?:\.\d{1,2})?\s*(?:rs\.?|rupees?)?"
         r"(?:\s+or\s+less)?\b",
+        " ",
+        query,
+        flags=re.IGNORECASE,
+    )
+    query = re.sub(
+        r"\b(?:i\s+am|i'm)\s+(?:allergic\s+to|intolerant\s+of)\s+"
+        r"(?:dairy|milk|eggs?|gluten|peanuts?|shellfish|prawns?|shrimp|soya?|"
+        r"tree\s+nuts?|cashews?|almonds?)\b",
         " ",
         query,
         flags=re.IGNORECASE,

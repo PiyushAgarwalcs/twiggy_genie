@@ -17,6 +17,7 @@ def test_report_does_not_invent_billing_or_call_failed_checks_violations() -> No
     """Distinguishes observed check failures from unmeasured provider billing."""
     report = render_report({"1": {"checks": {"diet_ok": False}, "latency_seconds": 2.0}})
     assert "Failed checks: 1" in report
+    assert "Constraint violations (failed constraint checks): 1" in report
     assert "Cost: unavailable" in report
     assert "P50 latency: 2.00s" in report
 
