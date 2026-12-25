@@ -807,6 +807,34 @@ def _requested_search_text(message: str) -> str | None:
     return " ".join(words) or None
 
 
+def _requested_order_text(message: str) -> str | None:
+    """Extract the named dish from a direct order with an explicit quantity."""
+    match = re.fullmatch(
+        r"\s*(?:please\s+)?order\s+(?:\d+|one|two|three|four|five|ten)\s+"
+        r"(.+?)(?:\s+for\s+(?:the\s+)?(?:office|team|family|party))?[.!]?\s*",
+        message,
+        re.IGNORECASE,
+    )
+    if not match:
+        return None
+    dish = match.group(1).strip().casefold()
+    if dish.endswith("s") and not dish.endswith(("ss", "us")):
+        dish = dish[:-1]
+    return dish or None
+
+
+def _is_vague_food_request(message: str) -> bool:
+    """Recognizes a request with no dish, cuisine, budget, or other preference."""
+    return bool(
+        re.fullmatch(
+            r"\s*(?:please\s+)?(?:suggest\s+|find\s+|order\s+)?"
+            r"(?:something|anything)\s+(?:nice|good|tasty)[?.!]?\s*",
+            message,
+            re.IGNORECASE,
+        )
+    )
+
+
 def _explicit_search_diet(message: str) -> str | None:
     """Returns a diet the user explicitly requested in this message."""
     if re.search(r"\bjain\b", message, re.IGNORECASE):
@@ -1068,6 +1096,15 @@ async def chat_events(user: User, message: str, conversation_id: int) -> AsyncIt
         preferred_city = user.city
         history.append(cast(ChatCompletionMessageParam, {"role": "user", "content": message}))
         yield event("start", {"conversation_id": conversation_id})
+        if _is_vague_food_request(message):
+            answer = "What kind of food would you like, or what budget should I use?"
+            await _save_exchange(conversation_id, message, answer, state, [])
+            for update in _text_events(answer):
+                yield update
+            yield event("message", {"text": answer, "tool_trace": []})
+            yield _done(conversation_id)
+            return
+        requested_order = _requested_order_text(message)
         requested_price = _requested_max_price(message) or numeric_budget_reply
         if search_request and not preferred_city:
             answer = "Choose your city in Search preferences above before searching."
@@ -1441,6 +1478,8 @@ async def chat_events(user: User, message: str, conversation_id: int) -> AsyncIt
                                     missing_search_city = True
                                 else:
                                     arguments = profile_arguments
+                                    if requested_order:
+                                        arguments["text"] = requested_order
                                 price_limit = _requested_max_price(message)
                                 if price_limit is not None:
                                     existing_limit = arguments.get("max_price")
@@ -1584,6 +1623,20 @@ async def chat_events(user: User, message: str, conversation_id: int) -> AsyncIt
                                     ),
                                 },
                             )
+                            if (
+                                tool_name == "search_restaurants"
+                                and requested_order
+                                and _unwrap_result(result) == []
+                            ):
+                                answer = (
+                                    f"I couldn't find a matching listing for {requested_order} "
+                                    "in your saved city and preferences. "
+                                    "Would you like to try another dish?"
+                                )
+                                await _save_exchange(conversation_id, message, answer, state, trace)
+                                yield event("message", {"text": answer, "tool_trace": trace})
+                                yield _done(conversation_id, input_tokens, output_tokens)
+                                return
                         if tool_name in {"add_to_cart", "view_cart", "preview_order"}:
                             if tool_name == "add_to_cart" and state.get("pending_consent"):
                                 answer = (

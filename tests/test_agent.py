@@ -42,11 +42,13 @@ from backend.agent import (
     _is_city_only_message,
     _is_clear_search,
     _is_followup,
+    _is_vague_food_request,
     _mcp_result_payload,
     _normalize_tool_arguments,
     _plain_price_reply,
     _profile_search_arguments,
     _requested_max_price,
+    _requested_order_text,
     _requested_search_text,
     _scope_recent_results,
     _system_prompt,
@@ -510,6 +512,14 @@ def test_commerce_answer_uses_only_server_cart_numbers() -> None:
     assert "₹338.00" in answer
     assert "delivery" not in answer.lower()
     assert "GST" not in answer
+
+
+def test_vague_food_request_and_named_order_are_distinguished() -> None:
+    """Preserves the named dish while recognizing an underspecified request."""
+    assert _is_vague_food_request("something nice")
+    assert not _is_vague_food_request("something nice under 300")
+    assert _requested_order_text("order 10 paneer biryanis for the office") == "paneer biryani"
+    assert _requested_order_text("show me popular dishes") is None
 
 
 def test_empty_cart_asks_which_dish_to_add() -> None:
