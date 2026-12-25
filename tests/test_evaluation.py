@@ -6,10 +6,30 @@ from pathlib import Path
 from pipelines.evaluation import (
     load_progress,
     parse_stream,
+    render_report,
     save_progress,
     write_report,
 )
 from pipelines.evaluation_checks import CHECK_NAMES, Transcript, evaluate_transcript
+
+
+def test_report_does_not_invent_billing_or_call_failed_checks_violations() -> None:
+    """Distinguishes observed check failures from unmeasured provider billing."""
+    report = render_report({"1": {"checks": {"diet_ok": False}, "latency_seconds": 2.0}})
+    assert "Failed checks: 1" in report
+    assert "Cost: unavailable" in report
+    assert "P50 latency: 2.00s" in report
+
+
+def test_report_estimates_cost_only_from_supplied_rates() -> None:
+    """Calculates an explicitly labeled estimate from recorded token counts."""
+    report = render_report(
+        {"1": {"input_tokens": 1000, "output_tokens": 500}},
+        input_usd_per_million=2,
+        output_usd_per_million=4,
+    )
+    assert "Estimated cost: $0.004000 USD" in report
+    assert "billing not measured" in report
 
 
 def good_transcript() -> Transcript:

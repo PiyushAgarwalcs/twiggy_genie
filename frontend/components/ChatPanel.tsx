@@ -309,7 +309,7 @@ export function ChatPanel({
             setModel(data.model);
           if (type === "preview")
             setPreview((data.result ?? data) as ChatPreview);
-          if (type === "cart") void onCartChange();
+          if (type === "cart" || type === "order") void onCartChange();
           if (type === "error")
             throw new Error(String(data.message ?? "Genie couldn't finish."));
         },

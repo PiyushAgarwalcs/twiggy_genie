@@ -670,7 +670,7 @@ Layout:
 At least one bonus item should be working live. Suggested order:
 Start only after Steps 1 to 14 work and the full 40-intent run has zero violations; remaining task failures are listed in the report.
 
-- [ ] "Your usual" from past orders (G2)
+- [x] "Your usual" from past orders (G2), via `get_usual_order`
 - [x] Hinglish (add the Hinglish affirmations to the list in `agent_rules.py`)
 - [ ] Voice input and output in the browser
 - [ ] Time-of-day suggestions
@@ -679,7 +679,7 @@ Start only after Steps 1 to 14 work and the full 40-intent run has zero violatio
 
 ### Step 16: Release
 
-- [ ] Deploy this final backend change; the user confirmed the prior Render deployment is working, but this commit has not yet been deployed
+- [x] Deploy the backend to Render and verify the live MCP tool list and usual-order response
 - [x] README: setup, eval token API, MCP client setup (Claude Desktop, Cursor, Inspector), eval command, recorded results, free-tier limits, consent caveats, links
 - [x] `ARCHITECTURE.md`: system parts, data model, confirmation flow, consent rules, security limits and known trade-offs
 - [ ] **Check:** waived at the user's request; no fresh-clone, live order, MCP order, or final eval check performed
@@ -694,11 +694,10 @@ Start only after Steps 1 to 14 work and the full 40-intent run has zero violatio
 
 ## 5. Progress notes
 
-Keep this short. Replace old notes instead of adding a diary.
+The backend with usual-order support has been deployed to Render. The live MCP tool list and an empty-history response were verified. The web app is hosted on Vercel.
 
-- **Current step:** 16
-- **Stopped at:** Release documentation and the Hinglish affirmation bonus are complete. The user confirmed the prior Render deployment works; this release commit includes the new affirmation phrases and still needs the normal deployment to Render. Manual human walkthroughs and new test/eval checks were waived by the user and were not performed. The historical report remains in `reports/eval_report.md` and predates the latest grounding/UI changes. Demo recording remains a human task.
-- **Decisions:** repo is `PiyushAgarwalcs/twiggy_genie`; Groq free tier, cost `$0`; Step 11 benchmark selected `qwen/qwen3.8-27b` (7/10; 1,909 input and 536 output tokens), while the Step 12 40-intent run reported `openai/gpt-oss-20b`; no agent framework (plain loop, rules in `agent_rules.py`); Genie state in `conversations.state`; one consent open at a time; no separate "order" flag (the confirmation ID is the proof); pipeline scripts run with `python -m pipelines.<name>`; browser tests mock the chat stream; token kinds are limited per route (2.4); web and MCP tokens last 30 days, Genie tokens 15 minutes, eval tokens 24 hours; signup and login limits are 10 per minute per IP, eval token limit is 60 per minute per IP; MCP uses the installed `mcp==2.4.0` SDK v2 `MCPServer` API with local-only default host allowlist from `MCP_ALLOWED_HOSTS`; no Alembic (schema changes are handled as in 2.2)
-- **Open problems:** deploy the final backend commit to Render and record the demo when convenient. No new human walkthrough, live MCP ordering, fresh-clone verification, or final eval was performed, per user instruction. Catalog listings are seeded snapshots and do not confirm live stock or current restaurant operations.
-- **Eval failure for walkthrough:** `_groq_tools` read `inputSchema` instead of the SDK's `input_schema`, so Genie sent no tools and the initial run passed 7/40. After fixing tool discovery and adding a regression test, all 40 intents passed (75/75 checks). Intent 5 had no matching Paneer Biryani, so Genie asked about a safe alternative instead of previewing an order over ₹2,000.
+The historical evaluation in [reports/eval_report.md](reports/eval_report.md) reported 40/40 intents and 75/75 checks. It predates the latest UI and grounding changes. See [DEMO.md](DEMO.md) for the presentation walkthrough and current limitations.
 
+An earlier evaluation failure came from reading `inputSchema` instead of the SDK's `input_schema` in tool discovery. Correcting the adapter restored tool calls. The historical report is evidence for that run only.
+
+The catalog is a seeded snapshot. Orders and delivery status are simulated. Live model latency and quota vary. A human presentation recording remains to be made.

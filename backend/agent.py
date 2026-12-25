@@ -307,9 +307,9 @@ def _authoritative_answer(trace: list[dict[str, object]]) -> str | None:
                         "in the same city?"
                     )
                 return (
-                    f"The catalog returned no matching menu listing{item}{scope} for this search. "
-                    "That doesn't establish what every restaurant offers. "
-                    "I can search the same city more broadly if you want."
+                    f"I couldn't find a matching menu listing{item}{scope} "
+                    "in the catalog I searched. "
+                    "Would you like to try another cuisine in the same city?"
                 )
             available_results: list[dict[str, object]] = []
             blocked_reasons: set[str] = set()
@@ -358,6 +358,8 @@ def _authoritative_answer(trace: list[dict[str, object]]) -> str | None:
             items = result.get("items", [])
             if not isinstance(items, list):
                 items = []
+            if name == "view_cart" and not items:
+                return "Your cart is empty. Which dish would you like to add?"
             mode = arguments.get("mode") if isinstance(arguments, dict) else None
             heading = "Cart updated." if name == "add_to_cart" else "Your current cart:"
             if name == "add_to_cart" and mode == "remove":

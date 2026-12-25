@@ -4,6 +4,8 @@ Twiggy Genie is a food discovery and simulated ordering assistant. The web app k
 
 ## Project status
 
+For a live presentation, see the [judging walkthrough](DEMO.md).
+
 - Frontend: [Vercel](https://twiggy-genie-psi-taupe.vercel.app/)
 - Backend and MCP endpoint: [Render](https://twiggy-genie-6zwl.onrender.com/)
 - Health endpoint: [/health](https://twiggy-genie-6zwl.onrender.com/health)
@@ -33,6 +35,16 @@ Evaluation tokens are short-lived and should be created only for the evaluation 
 {"city":"Chennai","diet":"veg","allergens":[],"budget":500}
 ```
 
+To create a fresh test profile, POST that JSON to `/api/eval/token`. The response contains a `token` that can be used as the MCP bearer token. For example, in PowerShell
+
+```powershell
+$profile = @{ city = "Chennai"; diet = "veg"; allergens = @(); budget = 500 } | ConvertTo-Json
+$evaluation = Invoke-RestMethod -Method Post -Uri "https://twiggy-genie-6zwl.onrender.com/api/eval/token" -ContentType "application/json" -Body $profile
+$token = $evaluation.token
+```
+
+Keep `$token` private. Each request creates a fresh evaluation user.
+
 Run a range of the 40 intents against a deployed or local backend:
 
 ```powershell
@@ -40,6 +52,8 @@ python -m pipelines.evaluation --base-url https://twiggy-genie-6zwl.onrender.com
 ```
 
 The free model quota may make a full run take several days. The runner can resume completed intents. Do not put an evaluation token or API key in source control or a shared command log. Results are written under `reports/`.
+
+To estimate cost, supply both `--input-usd-per-million` and `--output-usd-per-million` using the applicable provider rates. Without rates the report marks cost unavailable. The estimate uses reported token counts and does not verify billing.
 
 ## MCP clients
 

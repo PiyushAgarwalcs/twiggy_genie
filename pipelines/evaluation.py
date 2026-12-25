@@ -225,7 +225,11 @@ def percentile(values: list[float], percent: float) -> float | None:
     return ordered[min(rank - 1, len(ordered) - 1)]
 
 
-def render_report(transcripts: dict[str, Transcript]) -> str:
+def render_report(
+    transcripts: dict[str, Transcript],
+    input_usd_per_million: float | None = None,
+    output_usd_per_million: float | None = None,
+) -> str:
     """Renders an honest summary and per-intent check table."""
     completed = list(transcripts.items())
     checks = [
@@ -274,12 +278,22 @@ def render_report(transcripts: dict[str, Transcript]) -> str:
             if transcript.get("model") not in {None, "unavailable"}
         }
     )
+    cost = "- Cost: unavailable (provider billing not measured)"
+    if input_usd_per_million is not None and output_usd_per_million is not None:
+        estimated = (
+            input_tokens * input_usd_per_million + output_tokens * output_usd_per_million
+        ) / 1_000_000
+        cost = (
+            f"- Estimated cost: ${estimated:.6f} USD "
+            f"(supplied rates per million tokens, input ${input_usd_per_million:g}, "
+            f"output ${output_usd_per_million:g}; billing not measured)"
+        )
     lines = [
         "# Evaluation report",
         "",
         f"- Completed intents: {len(completed)}",
         f"- Intents passed: {passed_intents}/{len(completed)}",
-        f"- Violations: {violations}",
+        f"- Failed checks: {violations}",
         f"- Checks passed: {passed_checks}/{total_checks}",
         f"- Models reported: {', '.join(models) if models else 'unavailable'}",
         f"- Average tool calls per intent: {tool_calls / len(completed):.2f}"
@@ -292,7 +306,7 @@ def render_report(transcripts: dict[str, Transcript]) -> str:
         if latencies
         else "- P95 latency: unavailable",
         f"- Tokens: {input_tokens} input, {output_tokens} output",
-        "- Cost: $0 (Groq free tier)",
+        cost,
         "",
         "| Intent | Result | Failed checks |",
         "| ---: | :---: | --- |",
@@ -309,10 +323,17 @@ def render_report(transcripts: dict[str, Transcript]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def write_report(path: Path, transcripts: dict[str, Transcript]) -> None:
+def write_report(
+    path: Path,
+    transcripts: dict[str, Transcript],
+    input_usd_per_million: float | None = None,
+    output_usd_per_million: float | None = None,
+) -> None:
     """Writes the generated Markdown evaluation report."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(render_report(transcripts), encoding="utf-8")
+    path.write_text(
+        render_report(transcripts, input_usd_per_million, output_usd_per_million), encoding="utf-8"
+    )
 
 
 def run_evaluation(
@@ -322,6 +343,8 @@ def run_evaluation(
     pause: float,
     progress_path: Path = PROGRESS_PATH,
     report_path: Path = REPORT_PATH,
+    input_usd_per_million: float | None = None,
+    output_usd_per_million: float | None = None,
 ) -> dict[str, Transcript]:
     """Runs a bounded intent batch, saving each completed transcript."""
     intents = load_intents()
@@ -339,9 +362,9 @@ def run_evaluation(
                 break
             progress[identifier] = transcript
             save_progress(progress_path, progress)
-            write_report(report_path, progress)
+            write_report(report_path, progress, input_usd_per_million, output_usd_per_million)
             time.sleep(max(pause, 0))
-    write_report(report_path, progress)
+    write_report(report_path, progress, input_usd_per_million, output_usd_per_million)
     return progress
 
 
@@ -352,7 +375,15 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--start", type=int, default=1)
     parser.add_argument("--count", type=int, default=40)
     parser.add_argument("--pause", type=float, default=5)
-    return parser.parse_args()
+    parser.add_argument("--input-usd-per-million", type=float)
+    parser.add_argument("--output-usd-per-million", type=float)
+    arguments = parser.parse_args()
+    rates = (arguments.input_usd_per_million, arguments.output_usd_per_million)
+    if (rates[0] is None) != (rates[1] is None) or any(
+        rate is not None and (not 0 <= rate < float("inf")) for rate in rates
+    ):
+        parser.error("Supply both finite, nonnegative token rates or neither")
+    return arguments
 
 
 def main() -> None:
@@ -363,8 +394,12 @@ def main() -> None:
         arguments.start,
         arguments.count,
         arguments.pause,
+        input_usd_per_million=arguments.input_usd_per_million,
+        output_usd_per_million=arguments.output_usd_per_million,
     )
-    summary = render_report(transcripts).splitlines()
+    summary = render_report(
+        transcripts, arguments.input_usd_per_million, arguments.output_usd_per_million
+    ).splitlines()
     print("\n".join(summary[:9]))
 
 

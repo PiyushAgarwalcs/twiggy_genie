@@ -512,6 +512,30 @@ def test_commerce_answer_uses_only_server_cart_numbers() -> None:
     assert "GST" not in answer
 
 
+def test_empty_cart_asks_which_dish_to_add() -> None:
+    """Clarifies an ambiguous quantity edit when no dish exists."""
+    answer = _authoritative_answer(
+        [{"name": "view_cart", "arguments": {}, "result": {"items": [], "total": "0.00"}}]
+    )
+    assert answer == "Your cart is empty. Which dish would you like to add?"
+
+
+def test_empty_search_offers_an_explicit_alternative() -> None:
+    """Explains the catalog scope and offers a different cuisine."""
+    answer = _authoritative_answer(
+        [
+            {
+                "name": "search_restaurants",
+                "arguments": {"city": "Pune", "text": "Chinese"},
+                "result": [],
+            }
+        ]
+    )
+    assert answer is not None
+    assert "couldn't find" in answer
+    assert "another cuisine" in answer
+
+
 def test_empty_budget_search_explains_only_the_returned_catalog_scope() -> None:
     """Explains a budget miss without claiming citywide menu absence or inventing offers."""
     answer = _authoritative_answer(
