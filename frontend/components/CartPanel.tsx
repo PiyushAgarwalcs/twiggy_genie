@@ -13,7 +13,11 @@ export function CartPanel({
   loading: boolean;
   error: string;
   pending: boolean;
-  onChange: (id: string, mode: "set" | "remove", quantity?: number) => Promise<void>;
+  onChange: (
+    id: string,
+    mode: "set" | "remove",
+    quantity?: number,
+  ) => Promise<void>;
 }) {
   return (
     <section className="side-card" aria-label="Your cart">
@@ -43,18 +47,53 @@ export function CartPanel({
                 <div className="cart-item-details">
                   <div className="cart-item-heading">
                     <div className="cart-item-copy">
-                      <strong className="cart-item-name" title={item.name}>{item.name}</strong>
-                      <small>{item.quantity} × ₹{item.unit_price} each</small>
+                      <strong className="cart-item-name" title={item.name}>
+                        {item.name}
+                      </strong>
+                      <small>
+                        {item.quantity} × ₹{item.unit_price} each
+                      </small>
                     </div>
-                    <strong className="cart-item-price">₹{item.line_total}</strong>
+                    <strong className="cart-item-price">
+                      ₹{item.line_total}
+                    </strong>
                   </div>
                   <div className="cart-item-actions">
-                    <div className="quantity-controls" role="group" aria-label={`Quantity for ${item.name}`}>
-                      <button type="button" disabled={pending || item.quantity <= 1} aria-label={`Decrease ${item.name} quantity`} onClick={() => void onChange(item.dish_id, "set", item.quantity - 1)}>−</button>
+                    <div
+                      className="quantity-controls"
+                      role="group"
+                      aria-label={`Quantity for ${item.name}`}
+                    >
+                      <button
+                        type="button"
+                        disabled={pending || item.quantity <= 1}
+                        aria-label={`Decrease ${item.name} quantity`}
+                        onClick={() =>
+                          void onChange(item.dish_id, "set", item.quantity - 1)
+                        }
+                      >
+                        −
+                      </button>
                       <span aria-live="polite">{item.quantity}</span>
-                      <button type="button" disabled={pending || item.quantity >= 20} aria-label={`Increase ${item.name} quantity`} onClick={() => void onChange(item.dish_id, "set", item.quantity + 1)}>+</button>
+                      <button
+                        type="button"
+                        disabled={pending || item.quantity >= 20}
+                        aria-label={`Increase ${item.name} quantity`}
+                        onClick={() =>
+                          void onChange(item.dish_id, "set", item.quantity + 1)
+                        }
+                      >
+                        +
+                      </button>
                     </div>
-                    <button type="button" className="cart-remove" disabled={pending} onClick={() => void onChange(item.dish_id, "remove")}>Remove</button>
+                    <button
+                      type="button"
+                      className="cart-remove"
+                      disabled={pending}
+                      onClick={() => void onChange(item.dish_id, "remove")}
+                    >
+                      Remove
+                    </button>
                   </div>
                 </div>
               </li>

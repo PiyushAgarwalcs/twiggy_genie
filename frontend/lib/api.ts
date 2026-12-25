@@ -74,7 +74,9 @@ export type ConversationSummary = {
   created_at: string;
   updated_at: string;
 };
-export type ConversationDetail = ConversationSummary & { messages: ChatMessage[] };
+export type ConversationDetail = ConversationSummary & {
+  messages: ChatMessage[];
+};
 export type DishResult = {
   id: string;
   restaurant_id: string;
@@ -235,7 +237,9 @@ export function deleteConversation(id: number): Promise<void> {
   return request(`/api/conversations/${id}`, { method: "DELETE" });
 }
 export function updateCartItem(
-  dishId: string, quantity: number, mode: "set" | "increment" | "remove",
+  dishId: string,
+  quantity: number,
+  mode: "set" | "increment" | "remove",
 ): Promise<CartData> {
   return request("/api/cart/items", {
     method: "PUT",

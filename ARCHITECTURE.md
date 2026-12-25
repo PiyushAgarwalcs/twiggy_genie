@@ -24,6 +24,8 @@ The frontend owns presentation and sends API requests. The FastAPI backend owns 
 - `orders` and `order_items` preserve placed order details. A background simulator advances order statuses.
 - `conversations` and `messages` persist separate chats, agent state, and tool traces.
 
+The optional `get_usual_order` MCP tool ranks the signed-in user's prior non-cancelled purchases, then returns only dishes that still pass the current profile and restaurant availability checks in the saved city. Genie can use these results as grounded candidates; adding one still goes through normal cart validation and checkout confirmation.
+
 Relationships and database constraints are defined in [`backend/models.py`](backend/models.py). At startup, SQLAlchemy creates missing tables and a small compatibility adjustment adds conversation metadata columns. There is no migration framework; structural schema changes need deliberate production-safe migration work before release.
 
 ## Search and profile preferences

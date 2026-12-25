@@ -8,16 +8,24 @@ Key rules           : cancelled orders cannot advance; idle simulator sleeps wit
 import asyncio
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
+from typing import cast
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.catalog import city_average
+from backend.catalog import catalog_dish, city_average, restaurant_result
 from backend.config import ORDER_STATUS_INTERVAL_SECONDS
 from backend.database import SessionFactory
-from backend.guardrails import estimate_eta
+from backend.guardrails import check_dish_eligibility, estimate_eta
 from backend.models import Dish, Order, OrderItem, Restaurant, User
-from backend.schemas import OrderDetail, OrderItemView, OrderSummary
+from backend.schemas import (
+    CatalogDish,
+    Diet,
+    OrderDetail,
+    OrderItemView,
+    OrderSummary,
+    RestaurantCatalog,
+)
 
 ORDER_WAKE = asyncio.Event()
 NEXT_STATUS = {
@@ -161,6 +169,52 @@ async def list_orders(session: AsyncSession, user: User) -> list[OrderSummary]:
         )
         for order in orders
     ]
+
+
+async def usual_order(session: AsyncSession, user: User) -> list[RestaurantCatalog]:
+    """Returns up to three most frequently ordered dishes that remain eligible today."""
+    if not user.city:
+        return []
+    purchase_count = func.count(func.distinct(Order.id))
+    last_ordered = func.max(Order.created_at)
+    statement = (
+        select(Dish, Restaurant, purchase_count, last_ordered)
+        .join(Restaurant, Dish.restaurant_id == Restaurant.id)
+        .join(OrderItem, OrderItem.dish_id == Dish.id)
+        .join(Order, Order.id == OrderItem.order_id)
+        .where(
+            Order.user_id == user.id,
+            Order.status != "CANCELLED",
+            Restaurant.city == user.city,
+        )
+        .group_by(Dish.id, Restaurant.id)
+        .order_by(purchase_count.desc(), last_ordered.desc(), Dish.id)
+    )
+    rows = (await session.execute(statement)).all()
+    selected: list[tuple[Dish, Restaurant]] = []
+    seen: set[str] = set()
+    for dish, restaurant, _, _ in rows:
+        if dish.id in seen:
+            continue
+        allowed, _ = check_dish_eligibility(
+            dish, restaurant, cast(Diet, user.diet), user.allergens
+        )
+        if allowed:
+            selected.append((dish, restaurant))
+            seen.add(dish.id)
+        if len(selected) == 3:
+            break
+    grouped: dict[str, tuple[Restaurant, list[CatalogDish]]] = {}
+    for dish, restaurant in selected:
+        average_latitude, average_longitude = await city_average(session, restaurant.city)
+        allowed, reason = check_dish_eligibility(
+            dish, restaurant, cast(Diet, user.diet), user.allergens
+        )
+        item = catalog_dish(
+            dish, restaurant, user, average_latitude, average_longitude, allowed, reason
+        )
+        grouped.setdefault(restaurant.id, (restaurant, []))[1].append(item)
+    return [restaurant_result(restaurant, dishes) for restaurant, dishes in grouped.values()]
 
 
 async def get_order(session: AsyncSession, user: User, order_id: int) -> OrderDetail | None:

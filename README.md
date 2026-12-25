@@ -43,7 +43,7 @@ The free model quota may make a full run take several days. The runner can resum
 
 ## MCP clients
 
-The remote MCP endpoint is `https://twiggy-genie-6zwl.onrender.com/mcp`. Create an MCP token in the signed-in web app's Profile screen. Treat the token as a password: it grants access to that profile and should not be committed. Tokens expire after 30 days; create a replacement if needed.
+The remote MCP endpoint is `https://twiggy-genie-6zwl.onrender.com/mcp`. Create an MCP token in the signed-in web app's Profile screen. Treat the token as a password: it grants access to that profile and should not be committed. Tokens expire after 30 days; create a replacement if needed. Alongside the required commerce tools, `get_usual_order` can return up to three frequently ordered dishes from the user's saved city. It filters past purchases against the current diet, allergens, and restaurant availability; it does not place anything in the cart.
 
 ### Cursor
 

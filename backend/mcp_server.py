@@ -26,7 +26,7 @@ from backend.checkout import place_order, preview_order
 from backend.config import MCP_ALLOWED_HOSTS
 from backend.database import SessionFactory
 from backend.models import User
-from backend.orders import cancel_order, get_order
+from backend.orders import cancel_order, get_order, usual_order
 from backend.schemas import (
     CartItemRequest,
     CartResponse,
@@ -239,6 +239,20 @@ async def cancel_order_tool(order_id: int, ctx: Context) -> OrderDetail:
         raise tool_failure(
             "cancel_rejected", str(error), "Track the order to see its current status."
         ) from error
+
+
+@mcp.tool(
+    name="get_usual_order",
+    description=(
+        "Find up to three safe dishes this user has ordered most often in their saved city. "
+        "Use for 'my usual'; results respect today's profile and restaurant availability."
+    ),
+)
+async def get_usual_order_tool(ctx: Context) -> list[RestaurantCatalog]:
+    """Returns the signed-in user's eligible, frequently ordered dishes."""
+    user = await context_user(ctx)
+    async with SessionFactory() as session:
+        return await usual_order(session, user)
 
 
 class MCPBearerAuth:

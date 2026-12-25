@@ -113,6 +113,8 @@ def test_tool_gate_requires_a_seen_dish_and_blocks_orders() -> None:
 
 def test_tool_gate_caps_calls_and_rejects_unknown_tools() -> None:
     """Keeps model output within the tool set and per-turn call limit."""
+    allowed, _ = tool_gate("get_usual_order", {}, {}, 0)
+    assert allowed
     allowed, result = tool_gate("view_cart", {}, {}, 8)
     assert not allowed
     assert result["code"] == "tool_limit"
@@ -346,6 +348,35 @@ def test_authoritative_search_never_lists_blocked_dishes_as_matches() -> None:
     assert "Open Dosa" in answer
     assert "Blocked Biryani" not in answer
     assert "available to add" in answer
+
+
+def test_usual_order_reply_is_built_from_prior_order_results() -> None:
+    """Reports only returned historical dishes and gives an honest empty-history reply."""
+    answer = _authoritative_answer(
+        [
+            {
+                "name": "get_usual_order",
+                "arguments": {},
+                "result": [
+                    {
+                        "name": "Example Kitchen",
+                        "city": "Chennai",
+                        "dishes": [
+                            {"name": "Past Dosa", "price": "184.00", "allowed": True}
+                        ],
+                    }
+                ],
+            }
+        ]
+    )
+    assert answer is not None
+    assert "Past Dosa" in answer
+    assert "past orders" in answer
+    empty_answer = _authoritative_answer(
+        [{"name": "get_usual_order", "arguments": {}, "result": []}]
+    )
+    assert empty_answer is not None
+    assert "couldn't find a previously ordered dish" in empty_answer
 
 
 def test_authoritative_search_explains_blocked_only_diagnostics() -> None:

@@ -13,12 +13,13 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from backend.auth import hash_token
 from backend.config import DATABASE_URL
-from backend.models import CartItem, Dish, Restaurant
+from backend.models import AuthToken, CartItem, Dish, Order, OrderItem, Restaurant
 
 
 def run_database_action[ResultType](
@@ -179,10 +180,63 @@ def test_eval_token_lists_all_typed_tools_and_calls_view_cart(client: TestClient
         "place_order",
         "track_order",
         "cancel_order",
+        "get_usual_order",
     }
     cart = mcp_call(client, token, 3, "view_cart", {})["structuredContent"]
     assert cart["items"] == []
     assert cart["total"] == "0.00"
+
+
+def test_usual_order_uses_owned_history_and_current_allergen_profile(
+    client: TestClient, mcp_catalog: dict[str, str]
+) -> None:
+    """Returns only this user's frequently ordered dishes that remain safe today."""
+    token = mcp_catalog["token"]
+
+    async def insert_history(session: AsyncSession) -> None:
+        auth_token = await session.scalar(
+            select(AuthToken).where(AuthToken.token_hash == hash_token(token))
+        )
+        assert auth_token is not None
+        order = Order(
+            user_id=auth_token.user_id,
+            status="DELIVERED",
+            total=Decimal("400.00"),
+            address="Fixture address",
+        )
+        session.add(order)
+        await session.flush()
+        session.add_all(
+            [
+                OrderItem(
+                    order_id=order.id,
+                    dish_id=mcp_catalog["dish"],
+                    dish_name=mcp_catalog["dish_name"],
+                    quantity=1,
+                    unit_price=Decimal("300.00"),
+                ),
+                OrderItem(
+                    order_id=order.id,
+                    dish_id=mcp_catalog["peanut"],
+                    dish_name="MCP Peanut Dish",
+                    quantity=1,
+                    unit_price=Decimal("100.00"),
+                ),
+            ]
+        )
+        await session.commit()
+
+    run_database_action(insert_history)
+    result = mcp_call(client, token, 1, "get_usual_order", {})["structuredContent"]
+    dishes = [dish for restaurant in result for dish in restaurant["dishes"]]
+    assert [dish["id"] for dish in dishes] == [mcp_catalog["dish"]]
+    assert dishes[0]["allowed"] is True
+    other_token = client.post(
+        "/api/eval/token",
+        json={"city": "Bengaluru", "diet": "veg", "allergens": ["peanut"]},
+    ).json()["token"]
+    other_result = mcp_call(client, other_token, 2, "get_usual_order", {})["structuredContent"]
+    assert other_result == []
 
 
 @pytest.fixture

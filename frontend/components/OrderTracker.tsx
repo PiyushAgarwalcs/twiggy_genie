@@ -62,10 +62,17 @@ export function OrderTracker() {
       ) : (
         <>
           <div className="tracker-summary">
-            <p className="tracker-status">{labels[order.status] ?? order.status}</p>
-            {order.eta_minutes !== undefined && order.eta_minutes !== null && order.status !== "DELIVERED" && order.status !== "CANCELLED" && (
-              <span className="tracker-eta">About {order.eta_minutes} min</span>
-            )}
+            <p className="tracker-status">
+              {labels[order.status] ?? order.status}
+            </p>
+            {order.eta_minutes !== undefined &&
+              order.eta_minutes !== null &&
+              order.status !== "DELIVERED" &&
+              order.status !== "CANCELLED" && (
+                <span className="tracker-eta">
+                  About {order.eta_minutes} min
+                </span>
+              )}
           </div>
           {order.status === "CANCELLED" ? (
             <p className="field-hint">This order was cancelled.</p>
@@ -83,7 +90,9 @@ export function OrderTracker() {
                 >
                   <span aria-hidden="true" />
                   <span className="status-label">{labels[status]}</span>
-                  {index === statuses.indexOf(order.status) && <span className="current-status-label">Current</span>}
+                  {index === statuses.indexOf(order.status) && (
+                    <span className="current-status-label">Current</span>
+                  )}
                 </li>
               ))}
             </ol>

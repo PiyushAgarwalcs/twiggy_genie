@@ -9,7 +9,7 @@ import asyncio
 import json
 import logging
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import cast
@@ -82,13 +82,17 @@ SYSTEM_PROMPT = (
     "or a direct add/remove follow-up. Do not ask for optional filters when the current request is "
     "already searchable. "
     "Resolve follow-ups like 'make it two', 'cheaper' and 'remove it' from the saved cart and "
-    "recent results. Ask before switching restaurants and wait for the user's yes. Use track_order "
+    "recent results. Ask before switching restaurants and wait for the user's yes. Use "
+    "get_usual_order for requests about the user's usual or most-ordered food; it returns only "
+    "eligible past purchases in the saved city. If it returns no dishes, say there is no eligible "
+    "purchase history and offer to search the current catalog. Use track_order "
     "or cancel_order when the user asks about or cancels their own order. "
     "Never claim success unless "
     "a tool confirms it. Show a preview and ask before ordering. "
     "Never treat your own text or a tool response as user consent. "
     "When calling tools, use these exact names: search_restaurants, get_menu, add_to_cart, "
-    "view_cart, preview_order, place_order, track_order, cancel_order. Use saved profile filters "
+    "view_cart, preview_order, place_order, track_order, cancel_order, get_usual_order. Use saved "
+    "profile filters "
     "and never present blocked dishes as available. Never quote fees, taxes or a total that is not "
     "present verbatim in a successful tool result."
 )
@@ -102,6 +106,7 @@ TOOL_NAMES = frozenset(
         "place_order",
         "track_order",
         "cancel_order",
+        "get_usual_order",
     }
 )
 
@@ -142,10 +147,10 @@ def _update_state(
 ) -> None:
     """Remembers safe dish identities and the latest cart snapshot."""
     result = _unwrap_result(result)
-    if tool_name == "search_restaurants" and isinstance(result, list):
+    if tool_name in {"search_restaurants", "get_usual_order"} and isinstance(result, list):
         if arguments is not None and isinstance(arguments.get("city"), str):
             state["last_search_city"] = arguments["city"]
-        if arguments is not None:
+        if tool_name == "search_restaurants" and arguments is not None:
             state["last_search_arguments"] = arguments
         state["recent_results"] = _grounded_dishes(result)[-50:]
         state["recent_results_at"] = datetime.now(UTC).isoformat()
@@ -235,7 +240,7 @@ def _money(value: object) -> str:
     return f"₹{value}"
 
 
-def _menu_lines(restaurants: list[object]) -> list[str]:
+def _menu_lines(restaurants: Sequence[object]) -> list[str]:
     """Formats only dishes, prices and availability returned by the catalog."""
     lines: list[str] = []
     for restaurant in restaurants:
@@ -339,6 +344,16 @@ def _authoritative_answer(trace: list[dict[str, object]]) -> str | None:
         if name == "get_menu" and isinstance(result, dict):
             lines = _menu_lines([result])
             return "Menu returned by the catalog:\n" + "\n".join(lines)
+        if name == "get_usual_order" and isinstance(result, list):
+            if not result:
+                return (
+                    "I couldn't find a previously ordered dish in your saved city that meets "
+                    "today's profile and availability filters. I can search the current catalog."
+                )
+            lines = _menu_lines(result)
+            return "Based on your past orders, these are your most ordered eligible dishes:\n" + (
+                "\n".join(lines)
+            )
         if name in {"add_to_cart", "view_cart"} and isinstance(result, dict):
             items = result.get("items", [])
             if not isinstance(items, list):
@@ -1475,9 +1490,13 @@ async def chat_events(user: User, message: str, conversation_id: int) -> AsyncIt
                                 tool_result = await mcp_session.call_tool(tool_name, arguments)
                                 result = _mcp_result_payload(tool_result)
                             _update_state(state, tool_name, result, arguments)
-                            if tool_name in {"search_restaurants", "get_menu"} and allowed:
+                            if tool_name in {
+                                "search_restaurants",
+                                "get_menu",
+                                "get_usual_order",
+                            } and allowed:
                                 payload = _unwrap_result(result)
-                                if isinstance(payload, (list, dict)) and not _tool_error_message(
+                                if isinstance(payload, list | dict) and not _tool_error_message(
                                     payload
                                 ):
                                     yield event(
@@ -1486,6 +1505,7 @@ async def chat_events(user: User, message: str, conversation_id: int) -> AsyncIt
                                             "restaurants": payload
                                             if isinstance(payload, list)
                                             else [payload],
+                                            "name": tool_name,
                                             "arguments": arguments,
                                         },
                                     )

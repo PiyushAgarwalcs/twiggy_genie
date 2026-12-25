@@ -183,6 +183,7 @@ def tool_gate(
         "place_order",
         "track_order",
         "cancel_order",
+        "get_usual_order",
     }:
         return False, {"code": "unknown_tool", "message": "That tool is unavailable."}
     if tool_name == "add_to_cart":
