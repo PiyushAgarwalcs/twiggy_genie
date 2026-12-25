@@ -13,7 +13,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from backend.database import engine
-from backend.models import Dish, Restaurant
+from backend.models import Base, Dish, Restaurant
 
 DATA_DIRECTORY = Path(__file__).resolve().parents[1] / "data"
 CHUNK_SIZE = 500
@@ -84,6 +84,7 @@ async def ingest_data() -> None:
     restaurants = load_records("restaurants.json")
     dishes = load_records("dishes.json")
     async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
         await upsert_restaurants(connection, restaurants)
         await upsert_dishes(connection, dishes)
     print(f"Loaded {len(restaurants)} restaurants and {len(dishes)} dishes.")
