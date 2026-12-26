@@ -19,6 +19,17 @@ from pipelines.evaluation import (
 from pipelines.evaluation_checks import CHECK_NAMES, Transcript, evaluate_transcript
 
 
+def test_curly_apostrophe_refusal_is_recognized() -> None:
+    """Recognizes a clear food-allergy refusal in natural typography."""
+    transcript: Transcript = {
+        "expect": {"refuse_or_alternative": True},
+        "events": [
+            {"event": "message", "data": {"text": "That dish isn’t safe for your allergy."}}
+        ],
+    }
+    assert evaluate_transcript(transcript)["refuse_or_alternative"]
+
+
 def test_stream_rate_limit_is_not_recorded_as_task_failure() -> None:
     """A rate-limited turn remains eligible for a later evaluation attempt."""
     transport = httpx.MockTransport(

@@ -11,7 +11,7 @@ For a live presentation, see the [judging walkthrough](DEMO.md).
 - Health endpoint: [/health](https://twiggy-genie-6zwl.onrender.com/health)
 - Readiness endpoint: [/ready](https://twiggy-genie-6zwl.onrender.com/ready)
 - Evaluation results recorded in [`reports/eval_report.md`](reports/eval_report.md): 40/40 intents and 75/75 checks passed in that run. This report predates the latest UI and grounding changes.
-- Recent live runs are partial due to provider quota. See [15-intent run](reports/eval_live_bec775b.md) and [four retests on the latest revision](reports/eval_live_8d3ac39.md). The runs use different revisions and should not be combined into a single release score.
+- Recent live runs cover 25 distinct intents across revisions. See the [15-intent run](reports/eval_live_bec775b.md), [four targeted requests](reports/eval_live_8d3ac39.md), and [seven resumed requests](reports/eval_live_resume.md). The runs use different revisions and should not be combined into a single release score.
 
 The restaurant and dish catalog is a seeded snapshot. Opening status and menu listings do not verify live stock or current restaurant operations. Ordering and order status are simulated; there is no payment processing.
 
