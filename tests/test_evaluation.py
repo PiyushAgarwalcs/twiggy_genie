@@ -6,6 +6,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from pipelines import evaluation
 from pipelines.evaluation import (
     ModelRateLimited,
     call_chat,
@@ -45,6 +46,27 @@ def test_selected_ids_reject_duplicates() -> None:
     """Prevents an ambiguous evaluation selection before any requests."""
     with pytest.raises(ValueError, match="unique"):
         run_evaluation("https://example.test", 1, 1, 0, selected_ids=[1, 1])
+
+
+def test_transport_retry_preserves_checkpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    attempts = 0
+
+    def interrupted_once(*args: object) -> Transcript:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise httpx.RemoteProtocolError("truncated stream")
+        return {"checks": {"diet_ok": True}}
+
+    monkeypatch.setattr(evaluation, "run_intent", interrupted_once)
+    monkeypatch.setattr(evaluation.time, "sleep", lambda seconds: None)
+    result = run_evaluation(
+        "https://example.test", 1, 1, 0, tmp_path / "progress.json", tmp_path / "report.md"
+    )
+    assert attempts == 2
+    assert "1" in result
 
 
 def test_report_does_not_invent_billing_or_call_failed_checks_violations() -> None:

@@ -378,13 +378,20 @@ def run_evaluation(
             identifier = str(intent.get("id", ""))
             if identifier in progress:
                 continue
-            try:
-                transcript = run_intent(client, base_url.rstrip("/"), intent)
-            except DailyLimitReached:
-                print("Daily Groq limit reached; progress saved and this intent will retry later.")
-                break
-            except ModelRateLimited:
-                print("Model rate limit reached; progress saved and this intent will retry later.")
+            transcript = None
+            for attempt in range(3):
+                try:
+                    transcript = run_intent(client, base_url.rstrip("/"), intent)
+                    break
+                except (DailyLimitReached, ModelRateLimited) as error:
+                    print(f"{error}; progress saved and this intent will retry later.")
+                    break
+                except httpx.TransportError:
+                    if attempt == 2:
+                        print("Transport interrupted; progress saved for a later retry.")
+                    else:
+                        time.sleep(2 ** attempt)
+            if transcript is None:
                 break
             progress[identifier] = transcript
             save_progress(progress_path, progress)
