@@ -33,14 +33,40 @@ export function OrderTracker() {
       .catch(() => {
         if (alive) setError("Couldn't load your orders.");
       });
-    streamOrderEvents((update) => {
-      if (alive)
-        setOrder((current) =>
-          !current || update.id >= current.id ? update : current,
-        );
-    }, abort.signal).catch(() => undefined);
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    async function connect() {
+      try {
+        await streamOrderEvents((update) => {
+          if (alive) {
+            setError("");
+            setOrder((current) =>
+              !current || update.id >= current.id ? update : current,
+            );
+          }
+        }, abort.signal);
+      } catch {
+        // Reconnect after a dropped stream while the tracker is mounted.
+      }
+      if (!alive) return;
+      setError("Live updates disconnected. Reconnecting…");
+      retry = setTimeout(() => void reconnect(), 5000);
+    }
+    async function reconnect() {
+      try {
+        const orders = await getOrders();
+        if (alive) {
+          setOrder(orders[0] ?? null);
+          setError("");
+        }
+      } catch {
+        // The next stream attempt can still recover the connection.
+      }
+      if (alive) void connect();
+    }
+    void connect();
     return () => {
       alive = false;
+      if (retry) clearTimeout(retry);
       abort.abort();
     };
   }, []);

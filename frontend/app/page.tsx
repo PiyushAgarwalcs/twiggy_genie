@@ -30,7 +30,7 @@ export default function Home() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [cities, setCities] = useState<string[]>([]);
   const [searchCity, setSearchCity] = useState("");
-  const [foodScope, setFoodScope] = useState<"veg" | "all" | "">("");
+  const [foodScope, setFoodScope] = useState<Diet | "">("");
   const [preferencesDirty, setPreferencesDirty] = useState(false);
   const [preferencesSaving, setPreferencesSaving] = useState(false);
   const [preferencesLoading, setPreferencesLoading] = useState(true);
@@ -85,13 +85,7 @@ export default function Home() {
         setProfile(savedProfile);
         setCities(options.cities);
         setSearchCity(savedProfile.city ?? "");
-        setFoodScope(
-          savedProfile.diet === "veg" || savedProfile.diet === "jain"
-            ? "veg"
-            : savedProfile.diet === "nonveg"
-              ? "all"
-              : "",
-        );
+        setFoodScope(savedProfile.diet);
       })
       .catch((loadError: unknown) => {
         if (active) {
@@ -121,13 +115,13 @@ export default function Home() {
       const saved = await updateProfile({
         address: profile.address ?? "",
         city: searchCity,
-        diet: (foodScope === "veg" ? "veg" : "nonveg") as Diet,
+        diet: foodScope,
         allergens: profile.allergens,
         budget: profile.budget === null ? null : String(profile.budget),
       });
       setProfile(saved);
       setSearchCity(saved.city ?? "");
-      setFoodScope(saved.diet === "veg" ? "veg" : "all");
+      setFoodScope(saved.diet);
       setPreferencesDirty(false);
       setPreferencesNotice(
         "Saved. Every chat now uses these search preferences.",
@@ -201,7 +195,7 @@ export default function Home() {
               <select
                 disabled={preferencesSaving}
                 onChange={(event) => {
-                  setFoodScope(event.target.value as "veg" | "all" | "");
+                  setFoodScope(event.target.value as Diet | "");
                   setPreferencesDirty(true);
                   setPreferencesError("");
                   setPreferencesNotice("");
@@ -210,7 +204,9 @@ export default function Home() {
               >
                 <option value="">Choose a preference</option>
                 <option value="veg">Vegetarian only</option>
-                <option value="all">All foods</option>
+                <option value="jain">Jain</option>
+                <option value="eggetarian">Eggetarian</option>
+                <option value="nonveg">All foods</option>
               </select>
             </label>
             <button

@@ -80,14 +80,35 @@ def test_signup_saved_profile_and_one_time_mcp_token() -> None:
                 expect(page.get_by_label("Your city")).to_have_value("Pune")
                 expect(page.get_by_label("Food preference")).to_have_value("veg")
                 page.get_by_label("Your city").select_option("Chennai")
-                page.get_by_label("Food preference").select_option("all")
+                page.get_by_label("Food preference").select_option("nonveg")
                 page.get_by_role("button", name="Save preferences").click()
                 page.get_by_text(
                     "Saved. Every chat now uses these search preferences.", exact=True
                 ).wait_for()
                 page.reload()
                 expect(page.get_by_label("Your city")).to_have_value("Chennai")
-                expect(page.get_by_label("Food preference")).to_have_value("all")
+                expect(page.get_by_label("Food preference")).to_have_value("nonveg")
+                page.get_by_label("Food preference").select_option("jain")
+                page.get_by_role("button", name="Save preferences").click()
+                page.get_by_text(
+                    "Saved. Every chat now uses these search preferences.", exact=True
+                ).wait_for()
+                page.reload()
+                expect(page.get_by_label("Food preference")).to_have_value("jain")
+                page.get_by_label("Your city").select_option("Pune")
+                page.get_by_role("button", name="Save preferences").click()
+                page.get_by_text(
+                    "Saved. Every chat now uses these search preferences.", exact=True
+                ).wait_for()
+                page.reload()
+                expect(page.get_by_label("Food preference")).to_have_value("jain")
+                page.get_by_label("Food preference").select_option("eggetarian")
+                page.get_by_role("button", name="Save preferences").click()
+                page.get_by_text(
+                    "Saved. Every chat now uses these search preferences.", exact=True
+                ).wait_for()
+                page.reload()
+                expect(page.get_by_label("Food preference")).to_have_value("eggetarian")
                 page.goto(f"{FRONTEND_TEST_URL}/profile")
 
                 page.get_by_role("button", name="Create MCP token").click()
