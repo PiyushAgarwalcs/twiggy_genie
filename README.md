@@ -4,6 +4,8 @@ Twiggy Genie is a food discovery and simulated ordering assistant. The web app k
 
 ## Project status
 
+The [single-revision 25-intent live benchmark](reports/eval_live_09ad25e.md) passed 23/25 intents. Both failed egg-allergy responses passed [targeted retesting](reports/eval_live_66231b6.md) after a code change. A full 25-intent rerun on the changed revision remains unverified.
+
 For a live presentation, see the [judging walkthrough](DEMO.md).
 
 - Frontend: [Vercel](https://twiggy-genie-psi-taupe.vercel.app/)
