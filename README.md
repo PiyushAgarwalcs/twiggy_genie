@@ -92,6 +92,14 @@ npm run dev
 
 Open `http://localhost:3000`. The backend exposes `/health`, `/ready`, `/docs` and `/mcp`.
 
+### Demo login
+
+Use **Sign up** on the login page to create a fresh demo account. In Profile, select Pune, vegetarian, and peanut as an allergen, then save. Set a budget of ₹500 and start a chat. No shared login is required. For an MCP-only evaluation, use the evaluation token endpoint described above.
+
+### AI usage log
+
+AI assistance was used during project review and submission preparation. The assistant helped identify the dietary preference overwrite, update the selector and browser regression test, add tracking reconnection, and revise the README. It also ran frontend lint and production builds and attempted the hosted evaluation, which reached the provider's daily limit. The project itself uses a Groq-hosted model for conversational tool calling. Review the implementation and be ready to explain the parts you personally worked on.
+
 ## Evaluation and testing
 
 The [25-intent live run](reports/eval_live_09ad25e.md) on revision `09ad25e` passed **23/25 intents**. The two egg-allergy response failures passed [targeted retesting](reports/eval_live_66231b6.md) on revision `66231b6`. A complete run on the newer revision remains pending due to provider quota limits. The earlier [40-intent report](reports/eval_report.md) recorded 40/40 on an older implementation.
