@@ -522,6 +522,14 @@ def test_vague_food_request_and_named_order_are_distinguished() -> None:
     assert _requested_order_text("show me popular dishes") is None
 
 
+def test_egg_request_and_egg_exclusion_are_distinguished() -> None:
+    from backend.agent import _requests_allergic_egg
+
+    assert _requests_allergic_egg("egg fried rice please", ["egg"])
+    assert not _requests_allergic_egg("find rice without egg", ["egg"])
+    assert not _requests_allergic_egg("egg fried rice", [])
+
+
 def test_bare_cuisine_with_allergy_keeps_both_filters() -> None:
     """Separates the requested cuisine from the dietary restriction."""
     message = "chinese food, I am allergic to soy"

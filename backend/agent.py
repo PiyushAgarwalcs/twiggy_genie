@@ -847,6 +847,15 @@ def _is_vague_food_request(message: str) -> bool:
     )
 
 
+def _requests_allergic_egg(message: str, allergens: list[str]) -> bool:
+    """Distinguishes an egg request from a request to exclude egg."""
+    return bool(
+        re.search(r"\beggs?\b", message, re.IGNORECASE)
+        and "egg" in allergens
+        and "egg" not in _explicit_search_allergens(message)
+    )
+
+
 def _explicit_search_diet(message: str) -> str | None:
     """Returns a diet the user explicitly requested in this message."""
     if re.search(r"\bjain\b", message, re.IGNORECASE):
@@ -1108,6 +1117,17 @@ async def chat_events(user: User, message: str, conversation_id: int) -> AsyncIt
         preferred_city = user.city
         history.append(cast(ChatCompletionMessageParam, {"role": "user", "content": message}))
         yield event("start", {"conversation_id": conversation_id})
+        if _requests_allergic_egg(message, user.allergens):
+            answer = (
+                "I can't recommend an egg dish because your profile lists an egg allergy. "
+                "Would you like me to find an egg-free alternative?"
+            )
+            await _save_exchange(conversation_id, message, answer, state, [])
+            for update in _text_events(answer):
+                yield update
+            yield event("message", {"text": answer, "tool_trace": []})
+            yield _done(conversation_id)
+            return
         if _is_vague_food_request(message):
             answer = "What kind of food would you like, or what budget should I use?"
             await _save_exchange(conversation_id, message, answer, state, [])
